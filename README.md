@@ -278,7 +278,18 @@ notte functions run-stop --run-id <id>  # Stop a running function execution
 notte functions run-metadata --run-id <id>  # Get run logs and results
 notte functions schedule --cron "0 12 ? * * *"  # Schedule current function (six-field cron: daily at noon UTC)
 notte functions unschedule            # Remove schedule from current function
+notte functions git                   # Show whether the function is linked to a GitHub repository
+notte functions pull-request --file workflow.py [--title "..."] [--body "..."]  # Propose new code for a linked function
 ```
+
+A function can be a file of a linked GitHub repository. `functions git` shows the
+repository, the file, the production branch, whether the live code differs from
+that branch, and the previews of its open pull requests. For a linked function,
+use `functions pull-request` instead of `functions update`: the change is
+proposed as a pull request rather than deployed, and a pull request already open
+for the function is updated rather than duplicated. The pull request gets a
+preview version of the function, so the change can be run before it is merged by
+starting a run with that version (`version` in the run request).
 
 Function runs print their ID and a tracking command to stderr as soon as the
 server creates the run. After the runner accepts the request, the CLI closes the
