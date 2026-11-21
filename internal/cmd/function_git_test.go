@@ -467,14 +467,15 @@ func TestFunctionPullRequestHelpSaysWhenToUseIt(t *testing.T) {
 		"proposed as a pull request rather than deployed",
 		"preview version",
 		"before it is merged",
+		"`notte functions run --version <version>`",
 		"`notte functions git`",
 	} {
 		if !strings.Contains(help, want) {
 			t.Errorf("pull-request help does not mention %q", want)
 		}
 	}
-	// `functions run` has no flag to pick a version, so the help must not name one.
-	if functionsRunCmd.Flags().Lookup("version") == nil && strings.Contains(help, "run --version") {
+	// The help names a flag of another command, which has to exist.
+	if functionsRunCmd.Flags().Lookup("version") == nil {
 		t.Error("pull-request help names a `functions run --version` flag that does not exist")
 	}
 }

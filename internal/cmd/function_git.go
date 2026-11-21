@@ -39,8 +39,8 @@ var functionsPullRequestCmd = &cobra.Command{
 		"Use this instead of `notte functions update` when the function is linked: " +
 		"the change is proposed as a pull request rather than deployed. " +
 		"The pull request gets a preview version of the function, so the change can be run before it is merged " +
-		"by starting a run with that version (`version` in the run request). " +
-		"`notte functions git` lists the open previews.\n\n" +
+		"with `notte functions run --version <version>`. " +
+		"`notte functions git` lists the open previews and their versions.\n\n" +
 		"A function that is not linked is refused: deploy its code with `notte functions update`.",
 	Example: `  # Propose the file as the function's new code
   notte functions pull-request --file workflow.py

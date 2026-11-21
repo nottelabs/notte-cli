@@ -51,7 +51,7 @@ func startAndWaitFunction(cmd *cobra.Command, client *api.NotteClient, variables
 	}
 	defer cancel()
 
-	runID, result, err := startFunction(ctx, client, functionID, functionRunRuntime, variables)
+	runID, result, err := startFunction(ctx, client, functionID, functionRunRuntime, functionRunVersion, variables)
 	if err != nil {
 		if runID != "" {
 			return fmt.Errorf("could not confirm startup of function run %s: %w; it may still be executing. Check it with `%s` before starting another run", runID, err, functionRunHint(functionID, runID))
@@ -100,13 +100,17 @@ func startAndWaitFunction(cmd *cobra.Command, client *api.NotteClient, variables
 // runner executes independently, but stream:false holds the response until it
 // finishes. Request streaming even with --no-stream, wait for HTTP acceptance,
 // then close the connection and follow the durable run through metadata GETs.
-func startFunction(ctx context.Context, client *api.NotteClient, id, runtime string, variables map[string]interface{}) (runID string, result any, err error) {
+func startFunction(ctx context.Context, client *api.NotteClient, id, runtime, version string, variables map[string]interface{}) (runID string, result any, err error) {
 	ctx, cancel := GetContextWithTimeout(ctx)
 	defer cancel()
 	requestBody := map[string]any{"workflow_id": id, "variables": variables, "stream": true}
 	// Omit the override to inherit the function's saved default runtime.
 	if runtime != "" {
 		requestBody["runtime"] = runtime
+	}
+	// Omit the version to run the live one.
+	if version != "" {
+		requestBody["version"] = version
 	}
 	body, err := json.Marshal(requestBody)
 	if err != nil {

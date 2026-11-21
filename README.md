@@ -288,8 +288,8 @@ that branch, and the previews of its open pull requests. For a linked function,
 use `functions pull-request` instead of `functions update`: the change is
 proposed as a pull request rather than deployed, and a pull request already open
 for the function is updated rather than duplicated. The pull request gets a
-preview version of the function, so the change can be run before it is merged by
-starting a run with that version (`version` in the run request).
+preview version of the function, listed by `functions git`, so the change can be
+run before it is merged with `notte functions run --version <version>`.
 
 Function runs print their ID and a tracking command to stderr as soon as the
 server creates the run. After the runner accepts the request, the CLI closes the
