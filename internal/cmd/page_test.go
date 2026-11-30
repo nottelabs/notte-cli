@@ -2,6 +2,8 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -829,5 +831,207 @@ func TestPageCommand_NoSessionID(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "session ID required") {
 		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// Pointer Actions Tests
+
+const pageExecutePath = "/sessions/" + pageSessionIDTest + "/page/execute"
+
+// setPointerDefaults sets the pointer flag globals to their CLI defaults, since
+// the run functions are called directly here rather than through cobra.
+func setPointerDefaults(t *testing.T) {
+	t.Helper()
+	orig := []any{pageMouseClickButton, pageMouseClickCount, pageMouseMoveFromX, pageMouseMoveFromY, pageMouseMoveSteps, pageDragSteps, pageDragButton, pageDragHoldMs}
+	pageMouseClickButton, pageMouseClickCount = "left", 1
+	pageMouseMoveFromX, pageMouseMoveFromY, pageMouseMoveSteps = 0, 0, 25
+	pageDragSteps, pageDragButton, pageDragHoldMs = 25, "left", 0
+	t.Cleanup(func() {
+		pageMouseClickButton = orig[0].(string)
+		pageMouseClickCount = orig[1].(int)
+		pageMouseMoveFromX = orig[2].(float64)
+		pageMouseMoveFromY = orig[3].(float64)
+		pageMouseMoveSteps = orig[4].(int)
+		pageDragSteps = orig[5].(int)
+		pageDragButton = orig[6].(string)
+		pageDragHoldMs = orig[7].(int)
+	})
+}
+
+// pointerRequestBody runs fn against the mock server and returns the single
+// action it sent, decoded.
+func pointerRequestBody(t *testing.T, server *testutil.MockServer, fn func() error) map[string]any {
+	t.Helper()
+	_, _ = testutil.CaptureOutput(func() {
+		if err := fn(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+	requests := server.Requests(pageExecutePath)
+	if len(requests) != 1 {
+		t.Fatalf("got %d requests, want 1", len(requests))
+	}
+	var body map[string]any
+	if err := json.Unmarshal([]byte(requests[0].Body), &body); err != nil {
+		t.Fatalf("request body is not JSON: %v: %s", err, requests[0].Body)
+	}
+	return body
+}
+
+func assertBody(t *testing.T, got, want map[string]any) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("request body = %v, want %v", got, want)
+	}
+}
+
+func newMouseMoveTestCmd() *cobra.Command {
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	cmd.Flags().Float64Var(&pageMouseMoveFromX, "from-x", 0, "")
+	cmd.Flags().Float64Var(&pageMouseMoveFromY, "from-y", 0, "")
+	return cmd
+}
+
+func TestRunPageMouseClick(t *testing.T) {
+	server := setupPageTest(t)
+	server.AddResponse(pageExecutePath, 200, pageExecResponse())
+	setPointerDefaults(t)
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	body := pointerRequestBody(t, server, func() error { return runPageMouseClick(cmd, []string{"640", "360.5"}) })
+	assertBody(t, body, map[string]any{"type": "mouse_click", "x": 640.0, "y": 360.5, "button": "left", "click_count": 1.0})
+}
+
+func TestRunPageMouseClick_WithFlags(t *testing.T) {
+	server := setupPageTest(t)
+	server.AddResponse(pageExecutePath, 200, pageExecResponse())
+	setPointerDefaults(t)
+	pageMouseClickButton, pageMouseClickCount = "right", 2
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	body := pointerRequestBody(t, server, func() error { return runPageMouseClick(cmd, []string{"10", "20"}) })
+	assertBody(t, body, map[string]any{"type": "mouse_click", "x": 10.0, "y": 20.0, "button": "right", "click_count": 2.0})
+}
+
+func TestRunPageMouseMove(t *testing.T) {
+	server := setupPageTest(t)
+	server.AddResponse(pageExecutePath, 200, pageExecResponse())
+	setPointerDefaults(t)
+
+	cmd := newMouseMoveTestCmd()
+	body := pointerRequestBody(t, server, func() error { return runPageMouseMove(cmd, []string{"100", "200"}) })
+	assertBody(t, body, map[string]any{"type": "mouse_move", "x": 100.0, "y": 200.0, "steps": 25.0})
+}
+
+func TestRunPageMouseMove_WithFrom(t *testing.T) {
+	server := setupPageTest(t)
+	server.AddResponse(pageExecutePath, 200, pageExecResponse())
+	setPointerDefaults(t)
+
+	cmd := newMouseMoveTestCmd()
+	_ = cmd.Flags().Set("from-x", "300")
+	_ = cmd.Flags().Set("from-y", "0")
+	pageMouseMoveSteps = 40
+	body := pointerRequestBody(t, server, func() error { return runPageMouseMove(cmd, []string{"900", "360"}) })
+	assertBody(t, body, map[string]any{"type": "mouse_move", "x": 900.0, "y": 360.0, "from_x": 300.0, "from_y": 0.0, "steps": 40.0})
+}
+
+func TestRunPageDrag(t *testing.T) {
+	server := setupPageTest(t)
+	server.AddResponse(pageExecutePath, 200, pageExecResponse())
+	setPointerDefaults(t)
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	body := pointerRequestBody(t, server, func() error { return runPageDrag(cmd, []string{"200", "400", "900", "400.25"}) })
+	assertBody(t, body, map[string]any{
+		"type": "mouse_drag", "from_x": 200.0, "from_y": 400.0, "to_x": 900.0, "to_y": 400.25,
+		"steps": 25.0, "button": "left", "hold_ms": 0.0,
+	})
+}
+
+func TestRunPageDrag_WithFlags(t *testing.T) {
+	server := setupPageTest(t)
+	server.AddResponse(pageExecutePath, 200, pageExecResponse())
+	setPointerDefaults(t)
+	pageDragSteps, pageDragButton, pageDragHoldMs = 50, "middle", 300
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	body := pointerRequestBody(t, server, func() error { return runPageDrag(cmd, []string{"0", "0", "10", "10"}) })
+	assertBody(t, body, map[string]any{
+		"type": "mouse_drag", "from_x": 0.0, "from_y": 0.0, "to_x": 10.0, "to_y": 10.0,
+		"steps": 50.0, "button": "middle", "hold_ms": 300.0,
+	})
+}
+
+func TestPageDrag_SwipeAlias(t *testing.T) {
+	found, _, err := pageCmd.Find([]string{"swipe"})
+	if err != nil {
+		t.Fatalf("swipe not found: %v", err)
+	}
+	if found != pageDragCmd {
+		t.Errorf("swipe resolves to %q, want drag", found.Name())
+	}
+}
+
+func TestPointerCommands_Validation(t *testing.T) {
+	tests := []struct {
+		name  string
+		setup func()
+		run   func(cmd *cobra.Command) error
+		want  string
+	}{
+		{"click bad x", nil, func(c *cobra.Command) error { return runPageMouseClick(c, []string{"abc", "1"}) }, "invalid x coordinate"},
+		{"click negative y", nil, func(c *cobra.Command) error { return runPageMouseClick(c, []string{"1", "-1"}) }, "must be >= 0"},
+		{"click NaN", nil, func(c *cobra.Command) error { return runPageMouseClick(c, []string{"NaN", "1"}) }, "invalid x coordinate"},
+		{"click bad button", func() { pageMouseClickButton = "back" }, func(c *cobra.Command) error { return runPageMouseClick(c, []string{"1", "1"}) }, "invalid --button"},
+		{"click count 0", func() { pageMouseClickCount = 0 }, func(c *cobra.Command) error { return runPageMouseClick(c, []string{"1", "1"}) }, "invalid --count"},
+		{"click count 4", func() { pageMouseClickCount = 4 }, func(c *cobra.Command) error { return runPageMouseClick(c, []string{"1", "1"}) }, "invalid --count"},
+		{"move steps 0", func() { pageMouseMoveSteps = 0 }, func(c *cobra.Command) error { return runPageMouseMove(c, []string{"1", "1"}) }, "invalid --steps"},
+		{"move from-x only", nil, func(c *cobra.Command) error {
+			_ = c.Flags().Set("from-x", "5")
+			return runPageMouseMove(c, []string{"1", "1"})
+		}, "must be given together"},
+		{"move from-x NaN", nil, func(c *cobra.Command) error {
+			_ = c.Flags().Set("from-x", "NaN")
+			_ = c.Flags().Set("from-y", "5")
+			return runPageMouseMove(c, []string{"1", "1"})
+		}, "invalid --from-x"},
+		{"move from-y infinite", nil, func(c *cobra.Command) error {
+			_ = c.Flags().Set("from-x", "5")
+			_ = c.Flags().Set("from-y", "+Inf")
+			return runPageMouseMove(c, []string{"1", "1"})
+		}, "invalid --from-y"},
+		{"move from-y negative", nil, func(c *cobra.Command) error {
+			_ = c.Flags().Set("from-x", "5")
+			_ = c.Flags().Set("from-y", "-1")
+			return runPageMouseMove(c, []string{"1", "1"})
+		}, "invalid --from-y"},
+		{"drag bad to_y", nil, func(c *cobra.Command) error { return runPageDrag(c, []string{"1", "1", "1", "x"}) }, "invalid to_y coordinate"},
+		{"drag steps 201", func() { pageDragSteps = 201 }, func(c *cobra.Command) error { return runPageDrag(c, []string{"1", "1", "2", "2"}) }, "invalid --steps"},
+		{"drag hold too long", func() { pageDragHoldMs = 5001 }, func(c *cobra.Command) error { return runPageDrag(c, []string{"1", "1", "2", "2"}) }, "invalid --hold-ms"},
+		{"drag bad button", func() { pageDragButton = "LEFT" }, func(c *cobra.Command) error { return runPageDrag(c, []string{"1", "1", "2", "2"}) }, "invalid --button"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := setupPageTest(t)
+			server.AddResponse(pageExecutePath, 200, pageExecResponse())
+			setPointerDefaults(t)
+			if tt.setup != nil {
+				tt.setup()
+			}
+			err := tt.run(newMouseMoveTestCmd())
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("error = %v, want it to contain %q", err, tt.want)
+			}
+			if n := len(server.Requests(pageExecutePath)); n != 0 {
+				t.Errorf("invalid input sent %d requests, want 0", n)
+			}
+		})
 	}
 }

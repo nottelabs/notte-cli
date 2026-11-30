@@ -198,6 +198,9 @@ notte page forward                    # Go forward in history
 notte page scroll-down [amount]       # Scroll down the page
 notte page scroll-up [amount]         # Scroll up
 notte page press "Enter"              # Press a key
+notte page mouse-click <x> <y>        # Click at viewport coordinates [--button] [--count]
+notte page mouse-move <x> <y>         # Hover at coordinates [--from-x --from-y] [--steps]
+notte page drag <x1> <y1> <x2> <y2>   # Press, drag, release (alias: swipe) [--steps] [--button] [--hold-ms]
 notte page screenshot                 # Take a screenshot
 notte page select <id> "option"       # Select dropdown option
 notte page check <id>                 # Check/uncheck checkbox
@@ -232,6 +235,18 @@ Return `JSON.stringify(...)` when the answer is structured. `console.log` output
 is discarded — only the returned value comes back. A failing script exits
 non-zero and reports the actual JavaScript error; use `-o json` to get the full
 execution result instead of the bare value.
+
+#### Pointer gestures
+
+Canvas, WebGL and 3D content (and many sliders) expose no element ids in
+`page observe`. Take a `page screenshot`, read coordinates off the image (CSS
+pixels, origin top-left), then act on them:
+
+```bash
+notte page mouse-click 640 360 --count 2               # double-click a point
+notte page mouse-move 900 360 --from-x 300 --from-y 360 # hover sweep
+notte page drag 200 400 900 400 --steps 40             # swipe / rotate / drag
+```
 
 ### Functions
 

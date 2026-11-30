@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -43,6 +44,16 @@ var (
 
 	// screenshot flags
 	pageScreenshotOutput string
+
+	// pointer flags
+	pageMouseClickButton string
+	pageMouseClickCount  int
+	pageMouseMoveFromX   float64
+	pageMouseMoveFromY   float64
+	pageMouseMoveSteps   int
+	pageDragSteps        int
+	pageDragButton       string
+	pageDragHoldMs       int
 )
 
 // printExecuteResponse formats execute response output.
@@ -469,6 +480,191 @@ func runPagePress(cmd *cobra.Command, args []string) error {
 	return executePageAction(cmd, action)
 }
 
+// Pointer Actions (coordinate-based)
+
+const pointerCoordinatesHelp = `Coordinates are CSS pixels in the viewport, origin top-left: the same scale as
+the image from "notte page screenshot". Use these commands for content that has
+no element ids in "notte page observe": canvas, WebGL and 3D scenes, sliders,
+and other drag or hover interactions.`
+
+var pointerButtons = []string{"left", "right", "middle"}
+
+// parseCoordinate parses a viewport coordinate given as a positional argument.
+func parseCoordinate(name, arg string) (float64, error) {
+	v, err := strconv.ParseFloat(arg, 64)
+	if err != nil || math.IsNaN(v) || math.IsInf(v, 0) {
+		return 0, errUsage("invalid %s coordinate %q: want a number of pixels", name, arg)
+	}
+	if v < 0 {
+		return 0, errUsage("invalid %s coordinate %v: must be >= 0", name, v)
+	}
+	return v, nil
+}
+
+func validatePointerButton(button string) error {
+	for _, b := range pointerButtons {
+		if button == b {
+			return nil
+		}
+	}
+	return errUsage("invalid --button %q: want one of %s", button, strings.Join(pointerButtons, ", "))
+}
+
+func validateIntRange(flag string, v, lo, hi int) error {
+	if v < lo || v > hi {
+		return errUsage("invalid --%s %d: must be between %d and %d", flag, v, lo, hi)
+	}
+	return nil
+}
+
+var pageMouseClickCmd = &cobra.Command{
+	Use:   "mouse-click <x> <y>",
+	Short: "Click at viewport coordinates",
+	Long: `Click at a point in the viewport instead of on an element.
+
+` + pointerCoordinatesHelp + `
+
+Examples:
+  notte page mouse-click 640 360
+  notte page mouse-click 640 360 --button right
+  notte page mouse-click 640 360 --count 2      # double-click`,
+	Args: cobra.ExactArgs(2),
+	RunE: runPageMouseClick,
+}
+
+func runPageMouseClick(cmd *cobra.Command, args []string) error {
+	x, err := parseCoordinate("x", args[0])
+	if err != nil {
+		return err
+	}
+	y, err := parseCoordinate("y", args[1])
+	if err != nil {
+		return err
+	}
+	if err := validatePointerButton(pageMouseClickButton); err != nil {
+		return err
+	}
+	if err := validateIntRange("count", pageMouseClickCount, 1, 3); err != nil {
+		return err
+	}
+
+	action := map[string]any{
+		"type":        "mouse_click",
+		"x":           x,
+		"y":           y,
+		"button":      pageMouseClickButton,
+		"click_count": pageMouseClickCount,
+	}
+	return executePageAction(cmd, action)
+}
+
+var pageMouseMoveCmd = &cobra.Command{
+	Use:   "mouse-move <x> <y>",
+	Short: "Move the pointer to viewport coordinates without pressing",
+	Long: `Move the pointer to a point in the viewport without pressing a button, to
+trigger hover effects. With --from-x and --from-y the pointer first jumps to
+that point, then sweeps to <x> <y> in --steps moves, leaving a hover trail.
+
+` + pointerCoordinatesHelp + `
+
+Examples:
+  notte page mouse-move 640 360
+  notte page mouse-move 900 360 --from-x 300 --from-y 360 --steps 40`,
+	Args: cobra.ExactArgs(2),
+	RunE: runPageMouseMove,
+}
+
+func runPageMouseMove(cmd *cobra.Command, args []string) error {
+	x, err := parseCoordinate("x", args[0])
+	if err != nil {
+		return err
+	}
+	y, err := parseCoordinate("y", args[1])
+	if err != nil {
+		return err
+	}
+	if err := validateIntRange("steps", pageMouseMoveSteps, 1, 200); err != nil {
+		return err
+	}
+
+	action := map[string]any{
+		"type":  "mouse_move",
+		"x":     x,
+		"y":     y,
+		"steps": pageMouseMoveSteps,
+	}
+
+	fromX, fromY := cmd.Flags().Changed("from-x"), cmd.Flags().Changed("from-y")
+	if fromX != fromY {
+		return errUsage("--from-x and --from-y must be given together")
+	}
+	if fromX {
+		for _, flag := range []struct {
+			name  string
+			value float64
+		}{{"--from-x", pageMouseMoveFromX}, {"--from-y", pageMouseMoveFromY}} {
+			if math.IsNaN(flag.value) || math.IsInf(flag.value, 0) || flag.value < 0 {
+				return errUsage("invalid %s %v: want a number of pixels >= 0", flag.name, flag.value)
+			}
+		}
+		action["from_x"] = pageMouseMoveFromX
+		action["from_y"] = pageMouseMoveFromY
+	}
+
+	return executePageAction(cmd, action)
+}
+
+var pageDragCmd = &cobra.Command{
+	Use:     "drag <from_x> <from_y> <to_x> <to_y>",
+	Aliases: []string{"swipe"},
+	Short:   "Press, drag and release between two viewport points",
+	Long: `Press a mouse button at (<from_x>, <from_y>), optionally hold it for --hold-ms,
+move to (<to_x>, <to_y>) in --steps moves, then release. Use it to swipe,
+rotate a 3D scene, move a slider, or drag an object on a canvas.
+
+` + pointerCoordinatesHelp + `
+
+Examples:
+  notte page drag 200 400 900 400                 # swipe right
+  notte page swipe 640 600 640 200 --steps 50     # swipe up, slower
+  notte page drag 300 300 500 300 --hold-ms 300   # press and hold, then drag`,
+	Args: cobra.ExactArgs(4),
+	RunE: runPageDrag,
+}
+
+func runPageDrag(cmd *cobra.Command, args []string) error {
+	names := []string{"from_x", "from_y", "to_x", "to_y"}
+	coords := make([]float64, len(args))
+	for i, arg := range args {
+		v, err := parseCoordinate(names[i], arg)
+		if err != nil {
+			return err
+		}
+		coords[i] = v
+	}
+	if err := validateIntRange("steps", pageDragSteps, 1, 200); err != nil {
+		return err
+	}
+	if err := validatePointerButton(pageDragButton); err != nil {
+		return err
+	}
+	if err := validateIntRange("hold-ms", pageDragHoldMs, 0, 5000); err != nil {
+		return err
+	}
+
+	action := map[string]any{
+		"type":    "mouse_drag",
+		"from_x":  coords[0],
+		"from_y":  coords[1],
+		"to_x":    coords[2],
+		"to_y":    coords[3],
+		"steps":   pageDragSteps,
+		"button":  pageDragButton,
+		"hold_ms": pageDragHoldMs,
+	}
+	return executePageAction(cmd, action)
+}
+
 // Tab Management
 
 var pageSwitchTabCmd = &cobra.Command{
@@ -791,6 +987,9 @@ func init() {
 	pageCmd.AddCommand(pageScrollDownCmd)
 	pageCmd.AddCommand(pageScrollUpCmd)
 	pageCmd.AddCommand(pagePressCmd)
+	pageCmd.AddCommand(pageMouseClickCmd)
+	pageCmd.AddCommand(pageMouseMoveCmd)
+	pageCmd.AddCommand(pageDragCmd)
 	pageCmd.AddCommand(pageSwitchTabCmd)
 	pageCmd.AddCommand(pageCloseTabCmd)
 	pageCmd.AddCommand(pageWaitCmd)
@@ -837,4 +1036,19 @@ func init() {
 
 	// screenshot flags
 	pageScreenshotCmd.Flags().StringVar(&pageScreenshotOutput, "path", "", "Output path for the screenshot (defaults to temp directory)")
+
+	// pointer flags
+	pageMouseClickCmd.Flags().StringVar(&pageMouseClickButton, "button", "left", "Mouse button: left, right or middle")
+	pageMouseClickCmd.Flags().IntVar(&pageMouseClickCount, "count", 1, "Number of clicks, 1-3 (2 = double-click)")
+	pageMouseMoveCmd.Flags().Float64Var(&pageMouseMoveFromX, "from-x", 0, "Start x of a sweep (requires --from-y)")
+	pageMouseMoveCmd.Flags().Float64Var(&pageMouseMoveFromY, "from-y", 0, "Start y of a sweep (requires --from-x)")
+	pageMouseMoveCmd.Flags().IntVar(&pageMouseMoveSteps, "steps", 25, "Number of intermediate moves, 1-200")
+	pageDragCmd.Flags().IntVar(&pageDragSteps, "steps", 25, "Number of intermediate moves, 1-200 (more = slower, smoother)")
+	pageDragCmd.Flags().StringVar(&pageDragButton, "button", "left", "Mouse button: left, right or middle")
+	pageDragCmd.Flags().IntVar(&pageDragHoldMs, "hold-ms", 0, "Milliseconds to hold the button before moving, 0-5000")
+	for _, c := range []*cobra.Command{pageMouseClickCmd, pageDragCmd} {
+		_ = c.RegisterFlagCompletionFunc("button", func(_ *cobra.Command, _ []string, _ string) ([]string, cobra.ShellCompDirective) {
+			return pointerButtons, cobra.ShellCompDirectiveNoFileComp
+		})
+	}
 }
