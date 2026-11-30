@@ -996,6 +996,21 @@ func TestPointerCommands_Validation(t *testing.T) {
 			_ = c.Flags().Set("from-x", "5")
 			return runPageMouseMove(c, []string{"1", "1"})
 		}, "must be given together"},
+		{"move from-x NaN", nil, func(c *cobra.Command) error {
+			_ = c.Flags().Set("from-x", "NaN")
+			_ = c.Flags().Set("from-y", "5")
+			return runPageMouseMove(c, []string{"1", "1"})
+		}, "invalid --from-x"},
+		{"move from-y infinite", nil, func(c *cobra.Command) error {
+			_ = c.Flags().Set("from-x", "5")
+			_ = c.Flags().Set("from-y", "+Inf")
+			return runPageMouseMove(c, []string{"1", "1"})
+		}, "invalid --from-y"},
+		{"move from-y negative", nil, func(c *cobra.Command) error {
+			_ = c.Flags().Set("from-x", "5")
+			_ = c.Flags().Set("from-y", "-1")
+			return runPageMouseMove(c, []string{"1", "1"})
+		}, "invalid --from-y"},
 		{"drag bad to_y", nil, func(c *cobra.Command) error { return runPageDrag(c, []string{"1", "1", "1", "x"}) }, "invalid to_y coordinate"},
 		{"drag steps 201", func() { pageDragSteps = 201 }, func(c *cobra.Command) error { return runPageDrag(c, []string{"1", "1", "2", "2"}) }, "invalid --steps"},
 		{"drag hold too long", func() { pageDragHoldMs = 5001 }, func(c *cobra.Command) error { return runPageDrag(c, []string{"1", "1", "2", "2"}) }, "invalid --hold-ms"},

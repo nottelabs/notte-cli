@@ -599,8 +599,13 @@ func runPageMouseMove(cmd *cobra.Command, args []string) error {
 		return errUsage("--from-x and --from-y must be given together")
 	}
 	if fromX {
-		if pageMouseMoveFromX < 0 || pageMouseMoveFromY < 0 {
-			return errUsage("--from-x and --from-y must be >= 0")
+		for _, flag := range []struct {
+			name  string
+			value float64
+		}{{"--from-x", pageMouseMoveFromX}, {"--from-y", pageMouseMoveFromY}} {
+			if math.IsNaN(flag.value) || math.IsInf(flag.value, 0) || flag.value < 0 {
+				return errUsage("invalid %s %v: want a number of pixels >= 0", flag.name, flag.value)
+			}
 		}
 		action["from_x"] = pageMouseMoveFromX
 		action["from_y"] = pageMouseMoveFromY
