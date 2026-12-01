@@ -1661,6 +1661,9 @@ type ApiSessionStartRequest struct {
 	// SolveCaptchas Whether to try to automatically solve captchas
 	SolveCaptchas *bool `json:"solve_captchas,omitempty"`
 
+	// Tags Key-value pairs to attach to the session, such as the end user it runs for. At most 20 keys of 1 to 40 letters, digits, `_`, `.` or `-`, each with a string value of 1 to 256 characters. Tags cannot be changed once the session started. Filter the session list by them with `tags[<key>]=<value>`.
+	Tags *map[string]string `json:"tags,omitempty"`
+
 	// UserAgent The user agent to use for the session
 	UserAgent *string `json:"user_agent,omitempty"`
 
@@ -5723,6 +5726,9 @@ type SessionResponse struct {
 
 	// SystemHidden Whether this session is an internal system run. Internal system runs are omitted from session.list() unless include_system=True is requested.
 	SystemHidden *bool `json:"system_hidden,omitempty"`
+
+	// Tags The tags the session started with (`tags` on POST /sessions/start). Absent when it has none.
+	Tags *map[string]string `json:"tags,omitempty"`
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	TimeoutMinutes *int `json:"timeout_minutes,omitempty"`
 
@@ -7408,9 +7414,12 @@ type ListSessionsParams struct {
 	OnlyCurrentToken *bool `form:"only_current_token,omitempty" json:"only_current_token,omitempty"`
 
 	// IncludeSystem Whether to include internal system sessions
-	IncludeSystem       *bool   `form:"include_system,omitempty" json:"include_system,omitempty"`
-	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
-	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+	IncludeSystem *bool `form:"include_system,omitempty" json:"include_system,omitempty"`
+
+	// Tags Only sessions with every one of these tags, as `tags[<key>]=<value>` (for example `tags[user]=123`). Exact match; several keys must all match.
+	Tags                *map[string]string `json:"tags,omitempty"`
+	XNotteRequestOrigin *string            `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string            `json:"x-notte-sdk-version,omitempty"`
 }
 
 // SessionStartParams defines parameters for SessionStart.
@@ -8241,6 +8250,14 @@ func (a *SessionResponse) UnmarshalJSON(b []byte) error {
 		delete(object, "system_hidden")
 	}
 
+	if raw, found := object["tags"]; found {
+		err = json.Unmarshal(raw, &a.Tags)
+		if err != nil {
+			return fmt.Errorf("error reading 'tags': %w", err)
+		}
+		delete(object, "tags")
+	}
+
 	if raw, found := object["timeout_minutes"]; found {
 		err = json.Unmarshal(raw, &a.TimeoutMinutes)
 		if err != nil {
@@ -8478,6 +8495,13 @@ func (a SessionResponse) MarshalJSON() ([]byte, error) {
 		object["system_hidden"], err = json.Marshal(a.SystemHidden)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'system_hidden': %w", err)
+		}
+	}
+
+	if a.Tags != nil {
+		object["tags"], err = json.Marshal(a.Tags)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'tags': %w", err)
 		}
 	}
 
@@ -30364,6 +30388,22 @@ func NewListSessionsRequest(server string, params *ListSessionsParams) (*http.Re
 		if params.IncludeSystem != nil {
 
 			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "include_system", runtime.ParamLocationQuery, *params.IncludeSystem); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		if params.Tags != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("deepObject", true, "tags", runtime.ParamLocationQuery, *params.Tags); err != nil {
 				return nil, err
 			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
 				return nil, err
