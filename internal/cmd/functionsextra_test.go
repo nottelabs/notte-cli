@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 
 	"github.com/nottelabs/notte-cli/internal/testutil"
 )
@@ -461,6 +462,91 @@ func TestFunctionRun_SendsRuntimeOnlyWhenSet(t *testing.T) {
 				t.Errorf("runtime = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// Without --version the request is what it always was, and the API runs the
+// live version. With it the version travels unchanged, whatever its form.
+func TestFunctionRun_SendsVersionOnlyWhenSet(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		version string
+		want    any
+	}{
+		{name: "default omits version", version: "", want: nil},
+		{name: "--version 3 is sent", version: "3", want: "3"},
+		{name: "a version that is not a number is sent as written", version: "8-preview", want: "8-preview"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := setupFunctionTest(t)
+			server.AddResponse("/functions/"+functionIDTest+"/runs/start", 200, functionRunJSON())
+
+			origFormat := outputFormat
+			origVersion := functionRunVersion
+			outputFormat = "json"
+			functionRunVersion = tc.version
+			t.Cleanup(func() {
+				outputFormat = origFormat
+				functionRunVersion = origVersion
+			})
+
+			cmd := &cobra.Command{}
+			cmd.SetContext(context.Background())
+
+			testutil.CaptureOutput(func() {
+				if err := runFunctionRun(cmd, nil); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			})
+
+			requests := server.Requests("/functions/" + functionIDTest + "/runs/start")
+			if len(requests) != 1 {
+				t.Fatalf("got %d requests, want 1", len(requests))
+			}
+			body := requestBody(t, requests[0])
+			got, present := body["version"]
+			if tc.want == nil {
+				if present {
+					t.Errorf("version was sent as %v without --version", got)
+				}
+				return
+			}
+			if !present {
+				t.Fatal("version was not sent despite --version")
+			}
+			if got != tc.want {
+				t.Errorf("version = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// The flag is bound to the value the request reads, and its help reads as
+// written: only the first back-quoted word is taken as the value's name.
+func TestFunctionRun_VersionFlag(t *testing.T) {
+	flag := functionsRunCmd.Flags().Lookup("version")
+	if flag == nil {
+		t.Fatal("functions run has no --version flag")
+	}
+	if flag.DefValue != "" {
+		t.Errorf("--version defaults to %q, want no version", flag.DefValue)
+	}
+	name, usage := pflag.UnquoteUsage(flag)
+	want := "Run this version instead of the live one. Only the function's owner can run another version, including the preview of an open pull request (see `notte functions git`)."
+	if name != "version" || usage != want {
+		t.Errorf("--version <%s> help = %q, want %q", name, usage, want)
+	}
+
+	origVersion := functionRunVersion
+	t.Cleanup(func() {
+		_ = flag.Value.Set(origVersion)
+		flag.Changed = false
+	})
+	if err := functionsRunCmd.Flags().Set("version", "8"); err != nil {
+		t.Fatal(err)
+	}
+	if functionRunVersion != "8" {
+		t.Errorf("--version 8 set the run version to %q", functionRunVersion)
 	}
 }
 

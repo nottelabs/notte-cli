@@ -22,6 +22,7 @@ var (
 	functionRunVariablesJSON string   // Variables as JSON string
 	functionRunNoStream      bool     // Opt out of log streaming
 	functionRunRuntime       string   // Which execution runtime to run on
+	functionRunVersion       string   // Which version to run instead of the live one
 	functionRunNoWait        bool
 	functionSecretValue      string
 	functionDownloadVersion  string
@@ -340,6 +341,8 @@ func init() {
 	_ = functionsRunCmd.RegisterFlagCompletionFunc("runtime", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return runtimeValues, cobra.ShellCompDirectiveNoFileComp
 	})
+	// The first back-quoted word names the value in --help; the rest print as written.
+	functionsRunCmd.Flags().StringVar(&functionRunVersion, "version", "", "Run this `version` instead of the live one. Only the function's owner can run another version, including the preview of an open pull request (see `notte functions git`).")
 
 	// Runs command flags
 	functionsRunsCmd.Flags().StringVar(&functionID, "function-id", "", "Function ID (uses current function if not specified)")
