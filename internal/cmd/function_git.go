@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -25,7 +26,7 @@ var functionsGitCmd = &cobra.Command{
 	Short: "Show the function's link to a GitHub repository",
 	Long: "Show whether the function is a file of a linked GitHub repository.\n\n" +
 		"For a linked function this prints the repository, the file, the production branch, " +
-		"whether the live code differs from that branch, and the previews of its open pull requests.\n\n" +
+		"whether the live version came from a deployment of the repository, and the previews of its open pull requests.\n\n" +
 		"Change a linked function with `notte functions pull-request`, and one that is not linked with `notte functions update`.",
 	Args: cobra.NoArgs,
 	RunE: runFunctionGit,
@@ -143,10 +144,15 @@ func printAPIJSON(raw []byte) error {
 var functionGitClassHints = map[string]string{
 	"FunctionNotLinked":                 "this function is not linked to a GitHub repository; deploy the change with `notte functions update --file <path>` instead",
 	"FunctionGitNoChange":               "the file is identical to the function's code on the base branch, so there is nothing to propose",
-	"FunctionGitHealBranchInUse":        "a self-healing fix is using this function's pull request branch; merge or close its pull request, then retry",
+	"FunctionGitHealBranchInUse":        "this function's pull request branch has commits or a pull request that Notte did not make; merge them, or close that pull request and delete the branch, then retry",
 	"FunctionGitPullRequestBaseChanged": "the pull request open for this function targets another base branch; merge or close it, then retry",
-	"FunctionGitPullRequestConflict":    "the pull request open for this function conflicts with this change; resolve or close it on GitHub, then retry",
+	"FunctionGitPullRequestConflict":    "usually another request for this function was writing its pull request at the same time; retry first, and change the pull request on GitHub only if this repeats",
 }
+
+// functionPullRequestRateLimitWindow is how long the API counts a function's
+// pull requests for its rate limit. The API sends no Retry-After with that
+// refusal, so the window is the longest a caller may have to wait.
+const functionPullRequestRateLimitWindow = time.Hour
 
 // functionPullRequestStatusHints explain the refusals of a pull request that
 // carry no class of their own, by status.
@@ -182,7 +188,13 @@ func handleFunctionGitResponse(resp *http.Response, body []byte, statusHints map
 		return &hinted
 	case *apierrors.RateLimitError:
 		// Its own text already ends with when to retry, in parentheses.
+		// Only a pull request reaches here (the status read has no status
+		// hints), and without a Retry-After that is the whole window rather
+		// than the generic minute.
 		hinted := *e
+		if resp.Header.Get("Retry-After") == "" {
+			hinted.RetryAfter = functionPullRequestRateLimitWindow
+		}
 		hinted.Message = hint
 		if e.Message != "" {
 			hinted.Message += " - " + e.Message
@@ -224,9 +236,14 @@ func viewFunctionGit(text *output.TextFormatter, id string, status *api.Function
 	if sha := shortSHA(deref(status.GitSHA)); sha != "" {
 		live = strings.TrimSpace(live + " at " + sha)
 	}
-	code := "matches " + branch
+	// Drift says only whether the live version came from a deployment of the
+	// link, not whether its content matches a branch.
+	code := "deployed from the repository"
+	if ref := deref(status.GitRef); ref != "" {
+		code = "deployed from " + ref
+	}
 	if status.Drift {
-		code = "differs from " + branch
+		code = "not deployed from the repository"
 	}
 	previews := make([]string, 0, len(status.Previews))
 	for _, preview := range status.Previews {

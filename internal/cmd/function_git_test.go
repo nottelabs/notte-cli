@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -76,7 +77,7 @@ func TestFunctionGit_Linked(t *testing.T) {
 		"  File                functions/price.py",
 		"  Production branch   main",
 		"  Live version        v7 at 0123456",
-		"  Live code           differs from main",
+		"  Live code           not deployed from the repository",
 		"  Previews            v8  pull request #12  fedcba9",
 		"                      v9  pull request #14  abc",
 		"Next: notte functions pull-request --function-id fn_123 --file <path>",
@@ -96,9 +97,9 @@ func TestFunctionGit_Linked(t *testing.T) {
 
 func TestFunctionGit_LinkedInSync(t *testing.T) {
 	text, buf := plainText()
-	repo, path, branch, sha := "acme/functions", "price.py", "main", "0123456789abcdef"
+	repo, path, branch, ref, sha := "acme/functions", "price.py", "release", "main", "0123456789abcdef"
 	err := viewFunctionGit(text, "fn-1", &api.FunctionGitStatus{
-		Linked: true, RepoFullName: &repo, GitPath: &path, ProductionBranch: &branch, LatestVersion: "7", GitSHA: &sha,
+		Linked: true, RepoFullName: &repo, GitPath: &path, ProductionBranch: &branch, LatestVersion: "7", GitSHA: &sha, GitRef: &ref,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -108,9 +109,9 @@ func TestFunctionGit_LinkedInSync(t *testing.T) {
 		"  GitHub              linked",
 		"  Repository          acme/functions",
 		"  File                price.py",
-		"  Production branch   main",
+		"  Production branch   release",
 		"  Live version        v7 at 0123456",
-		"  Live code           matches main",
+		"  Live code           deployed from main",
 		"  Previews            none",
 		"Next: notte functions pull-request --function-id fn-1 --file <path>",
 	)
@@ -310,7 +311,7 @@ func TestFunctionPullRequest_Errors(t *testing.T) {
 		{
 			name: "heal branch in use", status: 409, class: "FunctionGitHealBranchInUse",
 			body: `{"detail":"Branch in use"}`,
-			want: []string{"Branch in use (", "self-healing fix is using this function's pull request branch"},
+			want: []string{"Branch in use (", "commits or a pull request that Notte did not make", "delete the branch"},
 			code: "api_error",
 		},
 		{
@@ -322,13 +323,13 @@ func TestFunctionPullRequest_Errors(t *testing.T) {
 		{
 			name: "conflict", status: 409, class: "FunctionGitPullRequestConflict",
 			body: `{"detail":"Conflict"}`,
-			want: []string{"Conflict (", "conflicts with this change"},
+			want: []string{"Conflict (", "retry first"},
 			code: "api_error",
 		},
 		{
 			name: "rate limited", status: 429,
 			body:    `{"detail":"Slow down"}`,
-			want:    []string{"rate limit exceeded", "too many pull requests for this function in the last hour - Slow down"},
+			want:    []string{"rate limit exceeded", "too many pull requests for this function in the last hour - Slow down", "(retry after 60 minutes)"},
 			code:    "rate_limited",
 			limited: true,
 		},
@@ -392,6 +393,20 @@ func TestFunctionPullRequest_Errors(t *testing.T) {
 				t.Errorf("got %d requests, want 1", got)
 			}
 		})
+	}
+}
+
+// A Retry-After the API sends wins over the rate limit's one-hour window.
+func TestFunctionPullRequest_RateLimitRetryAfter(t *testing.T) {
+	server := setupFunctionGitTest(t, "text")
+	server.AddResponseWithHeaders(functionPullRequestPath, 429, `{"detail":"Slow down"}`,
+		map[string]string{"Content-Type": "application/json", "Retry-After": "30"})
+	functionPullRequestFile = writeFunctionFile(t, "def run(): ...")
+
+	err := runFunctionPullRequest(functionGitTestCommand(), nil)
+	var rateLimit *apierrors.RateLimitError
+	if !errors.As(err, &rateLimit) || rateLimit.RetryAfter != 30*time.Second {
+		t.Fatalf("got %v, want a rate limit retried after 30 seconds", err)
 	}
 }
 

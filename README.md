@@ -283,8 +283,8 @@ notte functions pull-request --file workflow.py [--title "..."] [--body "..."]  
 ```
 
 A function can be a file of a linked GitHub repository. `functions git` shows the
-repository, the file, the production branch, whether the live code differs from
-that branch, and the previews of its open pull requests. For a linked function,
+repository, the file, the production branch, whether the live version came from
+a deployment of the repository, and the previews of its open pull requests. For a linked function,
 use `functions pull-request` instead of `functions update`: the change is
 proposed as a pull request rather than deployed, and a pull request already open
 for the function is updated rather than duplicated. The pull request gets a
