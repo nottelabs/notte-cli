@@ -4868,6 +4868,17 @@ type ProfileDuplicateRequest struct {
 	Name *string `json:"name,omitempty"`
 }
 
+// ProfileNotteProxy defines model for ProfileNotteProxy.
+type ProfileNotteProxy struct {
+	City    *string                  `json:"city,omitempty"`
+	Country *ProxyGeolocationCountry `json:"country,omitempty"`
+	Id      *string                  `json:"id,omitempty"`
+
+	// StickySession Keep the session's exit on one residential IP, shared with a proxy gateway credential minted with the same `sticky_session`. The IP holds while its residential device stays online and can change without notice; new connections with the same `sticky_session` then share a new IP. 1-64 letters, digits or hyphens.
+	StickySession *string `json:"sticky_session,omitempty"`
+	Type          *string `json:"type,omitempty"`
+}
+
 // ProfileResponse defines model for ProfileResponse.
 type ProfileResponse struct {
 	// CreatedAt Profile creation timestamp
@@ -4878,10 +4889,61 @@ type ProfileResponse struct {
 	PersistedDomains *[]string `json:"persisted_domains,omitempty"`
 
 	// ProfileId Profile ID (format: `notte-profile-{16 hex chars}`)
-	ProfileId string `json:"profile_id"`
+	ProfileId     string                `json:"profile_id"`
+	SessionConfig *ProfileSessionConfig `json:"session_config,omitempty"`
 
 	// UpdatedAt Profile last update timestamp
 	UpdatedAt FlexibleTime `json:"updated_at"`
+}
+
+// ProfileSessionConfig defines model for ProfileSessionConfig.
+type ProfileSessionConfig struct {
+	// BlockAds Whether to block ads and trackers
+	BlockAds *bool `json:"block_ads,omitempty"`
+
+	// BrowserType The browser type to use.
+	BrowserType *string `json:"browser_type,omitempty"`
+
+	// IdleTimeoutMinutes Idle timeout in minutes (resets on each operation).
+	IdleTimeoutMinutes *int `json:"idle_timeout_minutes,omitempty"`
+
+	// MaxDurationMinutes Maximum session lifetime in minutes.
+	MaxDurationMinutes *int `json:"max_duration_minutes,omitempty"`
+
+	// Proxies The Notte proxy to use, or true/false to enable or disable the default proxies. External proxies cannot be saved on a profile.
+	Proxies *ProfileSessionConfig_Proxies `json:"proxies,omitempty"`
+
+	// SolveCaptchas Whether to try to automatically solve captchas
+	SolveCaptchas *bool `json:"solve_captchas,omitempty"`
+
+	// StartUrl An http(s) URL the session opens in its first tab before the start returns.
+	StartUrl *string `json:"start_url,omitempty"`
+
+	// UserAgent The user agent to use for the session
+	UserAgent *string `json:"user_agent,omitempty"`
+
+	// ViewportHeight The height of the viewport
+	ViewportHeight *int `json:"viewport_height,omitempty"`
+
+	// ViewportWidth The width of the viewport
+	ViewportWidth *int `json:"viewport_width,omitempty"`
+}
+
+// ProfileSessionConfigProxies0 defines model for .
+type ProfileSessionConfigProxies0 = []ProfileNotteProxy
+
+// ProfileSessionConfigProxies1 defines model for .
+type ProfileSessionConfigProxies1 = bool
+
+// ProfileSessionConfig_Proxies The Notte proxy to use, or true/false to enable or disable the default proxies. External proxies cannot be saved on a profile.
+type ProfileSessionConfig_Proxies struct {
+	union json.RawMessage
+}
+
+// ProfileSessionConfigResponse defines model for ProfileSessionConfigResponse.
+type ProfileSessionConfigResponse struct {
+	ProfileId     string                `json:"profile_id"`
+	SessionConfig *ProfileSessionConfig `json:"session_config,omitempty"`
 }
 
 // ProfileStateImportRequest defines model for ProfileStateImportRequest.
@@ -7184,6 +7246,24 @@ type ProfileDuplicateParams struct {
 	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
 }
 
+// ProfileSessionConfigDeleteParams defines parameters for ProfileSessionConfigDelete.
+type ProfileSessionConfigDeleteParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// ProfileSessionConfigGetParams defines parameters for ProfileSessionConfigGet.
+type ProfileSessionConfigGetParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// ProfileSessionConfigSetParams defines parameters for ProfileSessionConfigSet.
+type ProfileSessionConfigSetParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
 // ProfileStateSetParams defines parameters for ProfileStateSet.
 type ProfileStateSetParams struct {
 	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
@@ -7694,6 +7774,9 @@ type ProfileCookiesSetJSONRequestBody = ProfileCookiesImportRequest
 
 // ProfileDuplicateJSONRequestBody defines body for ProfileDuplicate for application/json ContentType.
 type ProfileDuplicateJSONRequestBody = ProfileDuplicateRequest
+
+// ProfileSessionConfigSetJSONRequestBody defines body for ProfileSessionConfigSet for application/json ContentType.
+type ProfileSessionConfigSetJSONRequestBody = ProfileSessionConfig
 
 // ProfileStateSetJSONRequestBody defines body for ProfileStateSet for application/json ContentType.
 type ProfileStateSetJSONRequestBody = ProfileStateImportRequest
@@ -14769,6 +14852,68 @@ func (t *PeopleEnrichResponse_Match) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsProfileSessionConfigProxies0 returns the union data inside the ProfileSessionConfig_Proxies as a ProfileSessionConfigProxies0
+func (t ProfileSessionConfig_Proxies) AsProfileSessionConfigProxies0() (ProfileSessionConfigProxies0, error) {
+	var body ProfileSessionConfigProxies0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromProfileSessionConfigProxies0 overwrites any union data inside the ProfileSessionConfig_Proxies as the provided ProfileSessionConfigProxies0
+func (t *ProfileSessionConfig_Proxies) FromProfileSessionConfigProxies0(v ProfileSessionConfigProxies0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeProfileSessionConfigProxies0 performs a merge with any union data inside the ProfileSessionConfig_Proxies, using the provided ProfileSessionConfigProxies0
+func (t *ProfileSessionConfig_Proxies) MergeProfileSessionConfigProxies0(v ProfileSessionConfigProxies0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsProfileSessionConfigProxies1 returns the union data inside the ProfileSessionConfig_Proxies as a ProfileSessionConfigProxies1
+func (t ProfileSessionConfig_Proxies) AsProfileSessionConfigProxies1() (ProfileSessionConfigProxies1, error) {
+	var body ProfileSessionConfigProxies1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromProfileSessionConfigProxies1 overwrites any union data inside the ProfileSessionConfig_Proxies as the provided ProfileSessionConfigProxies1
+func (t *ProfileSessionConfig_Proxies) FromProfileSessionConfigProxies1(v ProfileSessionConfigProxies1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeProfileSessionConfigProxies1 performs a merge with any union data inside the ProfileSessionConfig_Proxies, using the provided ProfileSessionConfigProxies1
+func (t *ProfileSessionConfig_Proxies) MergeProfileSessionConfigProxies1(v ProfileSessionConfigProxies1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t ProfileSessionConfig_Proxies) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *ProfileSessionConfig_Proxies) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsScrollActionAmount0 returns the union data inside the ScrollAction_Amount as a ScrollActionAmount0
 func (t ScrollAction_Amount) AsScrollActionAmount0() (ScrollActionAmount0, error) {
 	var body ScrollActionAmount0
@@ -17145,6 +17290,17 @@ type ClientInterface interface {
 
 	ProfileDuplicate(ctx context.Context, profileId string, params *ProfileDuplicateParams, body ProfileDuplicateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ProfileSessionConfigDelete request
+	ProfileSessionConfigDelete(ctx context.Context, profileId string, params *ProfileSessionConfigDeleteParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProfileSessionConfigGet request
+	ProfileSessionConfigGet(ctx context.Context, profileId string, params *ProfileSessionConfigGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ProfileSessionConfigSetWithBody request with any body
+	ProfileSessionConfigSetWithBody(ctx context.Context, profileId string, params *ProfileSessionConfigSetParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ProfileSessionConfigSet(ctx context.Context, profileId string, params *ProfileSessionConfigSetParams, body ProfileSessionConfigSetJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ProfileStateSetWithBody request with any body
 	ProfileStateSetWithBody(ctx context.Context, profileId string, params *ProfileStateSetParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -18942,6 +19098,54 @@ func (c *Client) ProfileDuplicateWithBody(ctx context.Context, profileId string,
 
 func (c *Client) ProfileDuplicate(ctx context.Context, profileId string, params *ProfileDuplicateParams, body ProfileDuplicateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewProfileDuplicateRequest(c.Server, profileId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProfileSessionConfigDelete(ctx context.Context, profileId string, params *ProfileSessionConfigDeleteParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProfileSessionConfigDeleteRequest(c.Server, profileId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProfileSessionConfigGet(ctx context.Context, profileId string, params *ProfileSessionConfigGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProfileSessionConfigGetRequest(c.Server, profileId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProfileSessionConfigSetWithBody(ctx context.Context, profileId string, params *ProfileSessionConfigSetParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProfileSessionConfigSetRequestWithBody(c.Server, profileId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ProfileSessionConfigSet(ctx context.Context, profileId string, params *ProfileSessionConfigSetParams, body ProfileSessionConfigSetJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewProfileSessionConfigSetRequest(c.Server, profileId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -28815,6 +29019,199 @@ func NewProfileDuplicateRequestWithBody(server string, profileId string, params 
 	return req, nil
 }
 
+// NewProfileSessionConfigDeleteRequest generates requests for ProfileSessionConfigDelete
+func NewProfileSessionConfigDeleteRequest(server string, profileId string, params *ProfileSessionConfigDeleteParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/profiles/%s/session-config", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewProfileSessionConfigGetRequest generates requests for ProfileSessionConfigGet
+func NewProfileSessionConfigGetRequest(server string, profileId string, params *ProfileSessionConfigGetParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/profiles/%s/session-config", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewProfileSessionConfigSetRequest calls the generic ProfileSessionConfigSet builder with application/json body
+func NewProfileSessionConfigSetRequest(server string, profileId string, params *ProfileSessionConfigSetParams, body ProfileSessionConfigSetJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewProfileSessionConfigSetRequestWithBody(server, profileId, params, "application/json", bodyReader)
+}
+
+// NewProfileSessionConfigSetRequestWithBody generates requests for ProfileSessionConfigSet with any type of body
+func NewProfileSessionConfigSetRequestWithBody(server string, profileId string, params *ProfileSessionConfigSetParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/profiles/%s/session-config", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewProfileStateSetRequest calls the generic ProfileStateSet builder with application/json body
 func NewProfileStateSetRequest(server string, profileId string, params *ProfileStateSetParams, body ProfileStateSetJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -33350,6 +33747,17 @@ type ClientWithResponsesInterface interface {
 
 	ProfileDuplicateWithResponse(ctx context.Context, profileId string, params *ProfileDuplicateParams, body ProfileDuplicateJSONRequestBody, reqEditors ...RequestEditorFn) (*ProfileDuplicateResult, error)
 
+	// ProfileSessionConfigDeleteWithResponse request
+	ProfileSessionConfigDeleteWithResponse(ctx context.Context, profileId string, params *ProfileSessionConfigDeleteParams, reqEditors ...RequestEditorFn) (*ProfileSessionConfigDeleteResult, error)
+
+	// ProfileSessionConfigGetWithResponse request
+	ProfileSessionConfigGetWithResponse(ctx context.Context, profileId string, params *ProfileSessionConfigGetParams, reqEditors ...RequestEditorFn) (*ProfileSessionConfigGetResult, error)
+
+	// ProfileSessionConfigSetWithBodyWithResponse request with any body
+	ProfileSessionConfigSetWithBodyWithResponse(ctx context.Context, profileId string, params *ProfileSessionConfigSetParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProfileSessionConfigSetResult, error)
+
+	ProfileSessionConfigSetWithResponse(ctx context.Context, profileId string, params *ProfileSessionConfigSetParams, body ProfileSessionConfigSetJSONRequestBody, reqEditors ...RequestEditorFn) (*ProfileSessionConfigSetResult, error)
+
 	// ProfileStateSetWithBodyWithResponse request with any body
 	ProfileStateSetWithBodyWithResponse(ctx context.Context, profileId string, params *ProfileStateSetParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProfileStateSetResult, error)
 
@@ -35790,6 +36198,75 @@ func (r ProfileDuplicateResult) StatusCode() int {
 	return 0
 }
 
+type ProfileSessionConfigDeleteResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ProfileSessionConfigResponse
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProfileSessionConfigDeleteResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProfileSessionConfigDeleteResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProfileSessionConfigGetResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ProfileSessionConfigResponse
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProfileSessionConfigGetResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProfileSessionConfigGetResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ProfileSessionConfigSetResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ProfileSessionConfigResponse
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ProfileSessionConfigSetResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ProfileSessionConfigSetResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ProfileStateSetResult struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -38115,6 +38592,41 @@ func (c *ClientWithResponses) ProfileDuplicateWithResponse(ctx context.Context, 
 		return nil, err
 	}
 	return ParseProfileDuplicateResult(rsp)
+}
+
+// ProfileSessionConfigDeleteWithResponse request returning *ProfileSessionConfigDeleteResult
+func (c *ClientWithResponses) ProfileSessionConfigDeleteWithResponse(ctx context.Context, profileId string, params *ProfileSessionConfigDeleteParams, reqEditors ...RequestEditorFn) (*ProfileSessionConfigDeleteResult, error) {
+	rsp, err := c.ProfileSessionConfigDelete(ctx, profileId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProfileSessionConfigDeleteResult(rsp)
+}
+
+// ProfileSessionConfigGetWithResponse request returning *ProfileSessionConfigGetResult
+func (c *ClientWithResponses) ProfileSessionConfigGetWithResponse(ctx context.Context, profileId string, params *ProfileSessionConfigGetParams, reqEditors ...RequestEditorFn) (*ProfileSessionConfigGetResult, error) {
+	rsp, err := c.ProfileSessionConfigGet(ctx, profileId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProfileSessionConfigGetResult(rsp)
+}
+
+// ProfileSessionConfigSetWithBodyWithResponse request with arbitrary body returning *ProfileSessionConfigSetResult
+func (c *ClientWithResponses) ProfileSessionConfigSetWithBodyWithResponse(ctx context.Context, profileId string, params *ProfileSessionConfigSetParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ProfileSessionConfigSetResult, error) {
+	rsp, err := c.ProfileSessionConfigSetWithBody(ctx, profileId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProfileSessionConfigSetResult(rsp)
+}
+
+func (c *ClientWithResponses) ProfileSessionConfigSetWithResponse(ctx context.Context, profileId string, params *ProfileSessionConfigSetParams, body ProfileSessionConfigSetJSONRequestBody, reqEditors ...RequestEditorFn) (*ProfileSessionConfigSetResult, error) {
+	rsp, err := c.ProfileSessionConfigSet(ctx, profileId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseProfileSessionConfigSetResult(rsp)
 }
 
 // ProfileStateSetWithBodyWithResponse request with arbitrary body returning *ProfileStateSetResult
@@ -41921,6 +42433,105 @@ func ParseProfileDuplicateResult(rsp *http.Response) (*ProfileDuplicateResult, e
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest ProfileResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProfileSessionConfigDeleteResult parses an HTTP response from a ProfileSessionConfigDeleteWithResponse call
+func ParseProfileSessionConfigDeleteResult(rsp *http.Response) (*ProfileSessionConfigDeleteResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProfileSessionConfigDeleteResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProfileSessionConfigResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProfileSessionConfigGetResult parses an HTTP response from a ProfileSessionConfigGetWithResponse call
+func ParseProfileSessionConfigGetResult(rsp *http.Response) (*ProfileSessionConfigGetResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProfileSessionConfigGetResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProfileSessionConfigResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseProfileSessionConfigSetResult parses an HTTP response from a ProfileSessionConfigSetWithResponse call
+func ParseProfileSessionConfigSetResult(rsp *http.Response) (*ProfileSessionConfigSetResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ProfileSessionConfigSetResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ProfileSessionConfigResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
