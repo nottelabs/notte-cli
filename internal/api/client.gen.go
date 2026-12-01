@@ -1673,7 +1673,7 @@ type ApiSessionStartRequest struct {
 	// ViewportHeight Viewport height in pixels (minimum 500). Set together with viewport_width.
 	ViewportHeight *int `json:"viewport_height,omitempty"`
 
-	// ViewportWidth Viewport width in pixels (minimum 500). Set together with viewport_height.
+	// ViewportWidth Viewport width in pixels (minimum 320). Set together with viewport_height.
 	ViewportWidth *int `json:"viewport_width,omitempty"`
 
 	// WaitForAuthentication SDK waiting preference. The API always verifies inline and returns authenticating when background login is needed; SDKs implement waiting through readiness polling.
@@ -3665,7 +3665,7 @@ type GlobalScrapeRequest struct {
 	// ViewportHeight Viewport height in pixels (minimum 500). Set together with viewport_width.
 	ViewportHeight *int `json:"viewport_height,omitempty"`
 
-	// ViewportWidth Viewport width in pixels (minimum 500). Set together with viewport_height.
+	// ViewportWidth Viewport width in pixels (minimum 320). Set together with viewport_height.
 	ViewportWidth *int `json:"viewport_width,omitempty"`
 
 	// WaitForAuthentication Whether to wait for Managed Auth before returning the session. Defaults to true. When true, authentication failure or timeout fails session creation; when false, authentication continues in the background after the browser is ready.
