@@ -756,6 +756,20 @@ const (
 	ManagedAuthReadinessStatusFailed         ManagedAuthReadinessStatus = "failed"
 )
 
+// Defines values for MouseClickActionButton.
+const (
+	MouseClickActionButtonLeft   MouseClickActionButton = "left"
+	MouseClickActionButtonMiddle MouseClickActionButton = "middle"
+	MouseClickActionButtonRight  MouseClickActionButton = "right"
+)
+
+// Defines values for MouseDragActionButton.
+const (
+	MouseDragActionButtonLeft   MouseDragActionButton = "left"
+	MouseDragActionButtonMiddle MouseDragActionButton = "middle"
+	MouseDragActionButtonRight  MouseDragActionButton = "right"
+)
+
 // Defines values for NewsArticleType.
 const (
 	NewsArticleTypeAdvisory         NewsArticleType = "advisory"
@@ -3996,6 +4010,77 @@ type MarkdownParams struct {
 	IncludeImages *bool   `json:"includeImages,omitempty"`
 	IncludeLinks  *bool   `json:"includeLinks,omitempty"`
 	InlineImages  *string `json:"inlineImages,omitempty"`
+}
+
+// MouseClickAction defines model for MouseClickAction.
+type MouseClickAction struct {
+	Button   *MouseClickActionButton `json:"button,omitempty"`
+	Category *string                 `json:"category,omitempty"`
+
+	// ClickCount 1 for a click, 2 for a double click
+	ClickCount  *int    `json:"click_count,omitempty"`
+	Description *string `json:"description,omitempty"`
+	Type        *string `json:"type,omitempty"`
+
+	// X Horizontal coordinate in CSS pixels from the top-left corner of the viewport, as in a screenshot at device scale 1
+	X float32 `json:"x"`
+
+	// Y Vertical coordinate in CSS pixels from the top-left corner of the viewport, as in a screenshot at device scale 1
+	Y float32 `json:"y"`
+}
+
+// MouseClickActionButton defines model for MouseClickAction.Button.
+type MouseClickActionButton string
+
+// MouseDragAction defines model for MouseDragAction.
+type MouseDragAction struct {
+	Button      *MouseDragActionButton `json:"button,omitempty"`
+	Category    *string                `json:"category,omitempty"`
+	Description *string                `json:"description,omitempty"`
+
+	// FromX Horizontal start coordinate in CSS pixels from the top-left corner of the viewport, as in a screenshot at device scale 1
+	FromX float32 `json:"from_x"`
+
+	// FromY Vertical start coordinate in CSS pixels from the top-left corner of the viewport, as in a screenshot at device scale 1
+	FromY float32 `json:"from_y"`
+
+	// HoldMs Time to hold the button down before moving, in milliseconds
+	HoldMs *int `json:"hold_ms,omitempty"`
+
+	// Steps Number of intermediate pointer moves: more steps make a smoother, slower gesture
+	Steps *int `json:"steps,omitempty"`
+
+	// ToX Horizontal end coordinate in CSS pixels from the top-left corner of the viewport, as in a screenshot at device scale 1
+	ToX float32 `json:"to_x"`
+
+	// ToY Vertical end coordinate in CSS pixels from the top-left corner of the viewport, as in a screenshot at device scale 1
+	ToY  float32 `json:"to_y"`
+	Type *string `json:"type,omitempty"`
+}
+
+// MouseDragActionButton defines model for MouseDragAction.Button.
+type MouseDragActionButton string
+
+// MouseMoveAction defines model for MouseMoveAction.
+type MouseMoveAction struct {
+	Category    *string `json:"category,omitempty"`
+	Description *string `json:"description,omitempty"`
+
+	// FromX Start of the sweep (horizontal); omit to move from the current pointer position
+	FromX *float32 `json:"from_x,omitempty"`
+
+	// FromY Start of the sweep (vertical); omit to move from the current pointer position
+	FromY *float32 `json:"from_y,omitempty"`
+
+	// Steps Number of intermediate pointer moves: more steps make a smoother, slower gesture
+	Steps *int    `json:"steps,omitempty"`
+	Type  *string `json:"type,omitempty"`
+
+	// X Horizontal coordinate in CSS pixels from the top-left corner of the viewport, as in a screenshot at device scale 1
+	X float32 `json:"x"`
+
+	// Y Vertical coordinate in CSS pixels from the top-left corner of the viewport, as in a screenshot at device scale 1
+	Y float32 `json:"y"`
 }
 
 // MouseReplayPage One page of presigned mouse telemetry URLs; every field is null when the manifest cannot be used.
@@ -8812,6 +8897,96 @@ func (t *ActionSpace_Actions_Item) MergeScrollDownAction(v ScrollDownAction) err
 	return err
 }
 
+// AsMouseClickAction returns the union data inside the ActionSpace_Actions_Item as a MouseClickAction
+func (t ActionSpace_Actions_Item) AsMouseClickAction() (MouseClickAction, error) {
+	var body MouseClickAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseClickAction overwrites any union data inside the ActionSpace_Actions_Item as the provided MouseClickAction
+func (t *ActionSpace_Actions_Item) FromMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseClickAction performs a merge with any union data inside the ActionSpace_Actions_Item, using the provided MouseClickAction
+func (t *ActionSpace_Actions_Item) MergeMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseMoveAction returns the union data inside the ActionSpace_Actions_Item as a MouseMoveAction
+func (t ActionSpace_Actions_Item) AsMouseMoveAction() (MouseMoveAction, error) {
+	var body MouseMoveAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseMoveAction overwrites any union data inside the ActionSpace_Actions_Item as the provided MouseMoveAction
+func (t *ActionSpace_Actions_Item) FromMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseMoveAction performs a merge with any union data inside the ActionSpace_Actions_Item, using the provided MouseMoveAction
+func (t *ActionSpace_Actions_Item) MergeMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseDragAction returns the union data inside the ActionSpace_Actions_Item as a MouseDragAction
+func (t ActionSpace_Actions_Item) AsMouseDragAction() (MouseDragAction, error) {
+	var body MouseDragAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseDragAction overwrites any union data inside the ActionSpace_Actions_Item as the provided MouseDragAction
+func (t *ActionSpace_Actions_Item) FromMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseDragAction performs a merge with any union data inside the ActionSpace_Actions_Item, using the provided MouseDragAction
+func (t *ActionSpace_Actions_Item) MergeMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsCaptchaSolveAction returns the union data inside the ActionSpace_Actions_Item as a CaptchaSolveAction
 func (t ActionSpace_Actions_Item) AsCaptchaSolveAction() (CaptchaSolveAction, error) {
 	var body CaptchaSolveAction
@@ -9340,6 +9515,12 @@ func (t ActionSpace_Actions_Item) ValueByDiscriminator() (interface{}, error) {
 		return t.AsGotoNewTabAction()
 	case "help":
 		return t.AsHelpAction()
+	case "mouse_click":
+		return t.AsMouseClickAction()
+	case "mouse_drag":
+		return t.AsMouseDragAction()
+	case "mouse_move":
+		return t.AsMouseMoveAction()
 	case "multi_factor_fill":
 		return t.AsMultiFactorFillActionOutput()
 	case "press_key":
@@ -9737,6 +9918,96 @@ func (t *ActionSpace_BrowserActions_Item) MergeScrollDownAction(v ScrollDownActi
 	return err
 }
 
+// AsMouseClickAction returns the union data inside the ActionSpace_BrowserActions_Item as a MouseClickAction
+func (t ActionSpace_BrowserActions_Item) AsMouseClickAction() (MouseClickAction, error) {
+	var body MouseClickAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseClickAction overwrites any union data inside the ActionSpace_BrowserActions_Item as the provided MouseClickAction
+func (t *ActionSpace_BrowserActions_Item) FromMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseClickAction performs a merge with any union data inside the ActionSpace_BrowserActions_Item, using the provided MouseClickAction
+func (t *ActionSpace_BrowserActions_Item) MergeMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseMoveAction returns the union data inside the ActionSpace_BrowserActions_Item as a MouseMoveAction
+func (t ActionSpace_BrowserActions_Item) AsMouseMoveAction() (MouseMoveAction, error) {
+	var body MouseMoveAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseMoveAction overwrites any union data inside the ActionSpace_BrowserActions_Item as the provided MouseMoveAction
+func (t *ActionSpace_BrowserActions_Item) FromMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseMoveAction performs a merge with any union data inside the ActionSpace_BrowserActions_Item, using the provided MouseMoveAction
+func (t *ActionSpace_BrowserActions_Item) MergeMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseDragAction returns the union data inside the ActionSpace_BrowserActions_Item as a MouseDragAction
+func (t ActionSpace_BrowserActions_Item) AsMouseDragAction() (MouseDragAction, error) {
+	var body MouseDragAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseDragAction overwrites any union data inside the ActionSpace_BrowserActions_Item as the provided MouseDragAction
+func (t *ActionSpace_BrowserActions_Item) FromMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseDragAction performs a merge with any union data inside the ActionSpace_BrowserActions_Item, using the provided MouseDragAction
+func (t *ActionSpace_BrowserActions_Item) MergeMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsCaptchaSolveAction returns the union data inside the ActionSpace_BrowserActions_Item as a CaptchaSolveAction
 func (t ActionSpace_BrowserActions_Item) AsCaptchaSolveAction() (CaptchaSolveAction, error) {
 	var body CaptchaSolveAction
@@ -10015,6 +10286,12 @@ func (t ActionSpace_BrowserActions_Item) ValueByDiscriminator() (interface{}, er
 		return t.AsGotoNewTabAction()
 	case "help":
 		return t.AsHelpAction()
+	case "mouse_click":
+		return t.AsMouseClickAction()
+	case "mouse_drag":
+		return t.AsMouseDragAction()
+	case "mouse_move":
+		return t.AsMouseMoveAction()
 	case "press_key":
 		return t.AsPressKeyAction()
 	case "reload":
@@ -10753,6 +11030,96 @@ func (t *ApiExecutionResponse_Action) MergeScrollDownAction(v ScrollDownAction) 
 	return err
 }
 
+// AsMouseClickAction returns the union data inside the ApiExecutionResponse_Action as a MouseClickAction
+func (t ApiExecutionResponse_Action) AsMouseClickAction() (MouseClickAction, error) {
+	var body MouseClickAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseClickAction overwrites any union data inside the ApiExecutionResponse_Action as the provided MouseClickAction
+func (t *ApiExecutionResponse_Action) FromMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseClickAction performs a merge with any union data inside the ApiExecutionResponse_Action, using the provided MouseClickAction
+func (t *ApiExecutionResponse_Action) MergeMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseMoveAction returns the union data inside the ApiExecutionResponse_Action as a MouseMoveAction
+func (t ApiExecutionResponse_Action) AsMouseMoveAction() (MouseMoveAction, error) {
+	var body MouseMoveAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseMoveAction overwrites any union data inside the ApiExecutionResponse_Action as the provided MouseMoveAction
+func (t *ApiExecutionResponse_Action) FromMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseMoveAction performs a merge with any union data inside the ApiExecutionResponse_Action, using the provided MouseMoveAction
+func (t *ApiExecutionResponse_Action) MergeMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseDragAction returns the union data inside the ApiExecutionResponse_Action as a MouseDragAction
+func (t ApiExecutionResponse_Action) AsMouseDragAction() (MouseDragAction, error) {
+	var body MouseDragAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseDragAction overwrites any union data inside the ApiExecutionResponse_Action as the provided MouseDragAction
+func (t *ApiExecutionResponse_Action) FromMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseDragAction performs a merge with any union data inside the ApiExecutionResponse_Action, using the provided MouseDragAction
+func (t *ApiExecutionResponse_Action) MergeMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsCaptchaSolveAction returns the union data inside the ApiExecutionResponse_Action as a CaptchaSolveAction
 func (t ApiExecutionResponse_Action) AsCaptchaSolveAction() (CaptchaSolveAction, error) {
 	var body CaptchaSolveAction
@@ -11281,6 +11648,12 @@ func (t ApiExecutionResponse_Action) ValueByDiscriminator() (interface{}, error)
 		return t.AsGotoNewTabAction()
 	case "help":
 		return t.AsHelpAction()
+	case "mouse_click":
+		return t.AsMouseClickAction()
+	case "mouse_drag":
+		return t.AsMouseDragAction()
+	case "mouse_move":
+		return t.AsMouseMoveAction()
 	case "multi_factor_fill":
 		return t.AsMultiFactorFillActionOutput()
 	case "press_key":
@@ -12750,6 +13123,96 @@ func (t *ExecutionResult_Action) MergeScrollDownAction(v ScrollDownAction) error
 	return err
 }
 
+// AsMouseClickAction returns the union data inside the ExecutionResult_Action as a MouseClickAction
+func (t ExecutionResult_Action) AsMouseClickAction() (MouseClickAction, error) {
+	var body MouseClickAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseClickAction overwrites any union data inside the ExecutionResult_Action as the provided MouseClickAction
+func (t *ExecutionResult_Action) FromMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseClickAction performs a merge with any union data inside the ExecutionResult_Action, using the provided MouseClickAction
+func (t *ExecutionResult_Action) MergeMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseMoveAction returns the union data inside the ExecutionResult_Action as a MouseMoveAction
+func (t ExecutionResult_Action) AsMouseMoveAction() (MouseMoveAction, error) {
+	var body MouseMoveAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseMoveAction overwrites any union data inside the ExecutionResult_Action as the provided MouseMoveAction
+func (t *ExecutionResult_Action) FromMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseMoveAction performs a merge with any union data inside the ExecutionResult_Action, using the provided MouseMoveAction
+func (t *ExecutionResult_Action) MergeMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseDragAction returns the union data inside the ExecutionResult_Action as a MouseDragAction
+func (t ExecutionResult_Action) AsMouseDragAction() (MouseDragAction, error) {
+	var body MouseDragAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseDragAction overwrites any union data inside the ExecutionResult_Action as the provided MouseDragAction
+func (t *ExecutionResult_Action) FromMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseDragAction performs a merge with any union data inside the ExecutionResult_Action, using the provided MouseDragAction
+func (t *ExecutionResult_Action) MergeMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsCaptchaSolveAction returns the union data inside the ExecutionResult_Action as a CaptchaSolveAction
 func (t ExecutionResult_Action) AsCaptchaSolveAction() (CaptchaSolveAction, error) {
 	var body CaptchaSolveAction
@@ -13278,6 +13741,12 @@ func (t ExecutionResult_Action) ValueByDiscriminator() (interface{}, error) {
 		return t.AsGotoNewTabAction()
 	case "help":
 		return t.AsHelpAction()
+	case "mouse_click":
+		return t.AsMouseClickAction()
+	case "mouse_drag":
+		return t.AsMouseDragAction()
+	case "mouse_move":
+		return t.AsMouseMoveAction()
 	case "multi_factor_fill":
 		return t.AsMultiFactorFillActionOutput()
 	case "press_key":
@@ -16284,6 +16753,96 @@ func (t *PageExecuteRequestBody) MergeScrollDownAction(v ScrollDownAction) error
 	return err
 }
 
+// AsMouseClickAction returns the union data inside the PageExecuteRequestBody as a MouseClickAction
+func (t PageExecuteRequestBody) AsMouseClickAction() (MouseClickAction, error) {
+	var body MouseClickAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseClickAction overwrites any union data inside the PageExecuteRequestBody as the provided MouseClickAction
+func (t *PageExecuteRequestBody) FromMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseClickAction performs a merge with any union data inside the PageExecuteRequestBody, using the provided MouseClickAction
+func (t *PageExecuteRequestBody) MergeMouseClickAction(v MouseClickAction) error {
+	tmp := "mouse_click"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseMoveAction returns the union data inside the PageExecuteRequestBody as a MouseMoveAction
+func (t PageExecuteRequestBody) AsMouseMoveAction() (MouseMoveAction, error) {
+	var body MouseMoveAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseMoveAction overwrites any union data inside the PageExecuteRequestBody as the provided MouseMoveAction
+func (t *PageExecuteRequestBody) FromMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseMoveAction performs a merge with any union data inside the PageExecuteRequestBody, using the provided MouseMoveAction
+func (t *PageExecuteRequestBody) MergeMouseMoveAction(v MouseMoveAction) error {
+	tmp := "mouse_move"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsMouseDragAction returns the union data inside the PageExecuteRequestBody as a MouseDragAction
+func (t PageExecuteRequestBody) AsMouseDragAction() (MouseDragAction, error) {
+	var body MouseDragAction
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromMouseDragAction overwrites any union data inside the PageExecuteRequestBody as the provided MouseDragAction
+func (t *PageExecuteRequestBody) FromMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeMouseDragAction performs a merge with any union data inside the PageExecuteRequestBody, using the provided MouseDragAction
+func (t *PageExecuteRequestBody) MergeMouseDragAction(v MouseDragAction) error {
+	tmp := "mouse_drag"
+	v.Type = &tmp
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
 // AsCaptchaSolveAction returns the union data inside the PageExecuteRequestBody as a CaptchaSolveAction
 func (t PageExecuteRequestBody) AsCaptchaSolveAction() (CaptchaSolveAction, error) {
 	var body CaptchaSolveAction
@@ -16812,6 +17371,12 @@ func (t PageExecuteRequestBody) ValueByDiscriminator() (interface{}, error) {
 		return t.AsGotoNewTabAction()
 	case "help":
 		return t.AsHelpAction()
+	case "mouse_click":
+		return t.AsMouseClickAction()
+	case "mouse_drag":
+		return t.AsMouseDragAction()
+	case "mouse_move":
+		return t.AsMouseMoveAction()
 	case "multi_factor_fill":
 		return t.AsMultiFactorFillActionInput()
 	case "press_key":
