@@ -77,7 +77,7 @@ var (
 	// Viewport height in pixels (minimum 500). Set together with viewport_width.
 	SessionStartViewportHeight int
 
-	// Viewport width in pixels (minimum 500). Set together with viewport_height.
+	// Viewport width in pixels (minimum 320). Set together with viewport_height.
 	SessionStartViewportWidth int
 
 	// SDK waiting preference. The API always verifies inline and returns authenticating when background login is needed; SDKs implement waiting through readiness polling.
@@ -113,7 +113,7 @@ func RegisterSessionStartFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&SessionStartUserAgent, "user-agent", "", "The user agent to use for the session")
 	cmd.Flags().StringVar(&SessionStartVaultId, "vault-id", "", "The vault to use for the session")
 	cmd.Flags().IntVar(&SessionStartViewportHeight, "viewport-height", 0, "Viewport height in pixels (minimum 500). Set together with viewport_width.")
-	cmd.Flags().IntVar(&SessionStartViewportWidth, "viewport-width", 0, "Viewport width in pixels (minimum 500). Set together with viewport_height.")
+	cmd.Flags().IntVar(&SessionStartViewportWidth, "viewport-width", 0, "Viewport width in pixels (minimum 320). Set together with viewport_height.")
 	cmd.Flags().BoolVar(&SessionStartWaitForAuthentication, "wait-for-authentication", false, "SDK waiting preference. The API always verifies inline and returns authenticating when background login is needed; SDKs implement waiting through readiness polling. (API default: true)")
 	cmd.Flags().BoolVar(&SessionStartWebBotAuth, "web-bot-auth", false, "Whether to use web bot authentication. (API default: false)")
 }
