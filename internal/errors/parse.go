@@ -47,9 +47,9 @@ func ParseAPIError(resp *http.Response, body []byte) error {
 		return &APIError{Message: "nil response"}
 	}
 
-	// Handle rate limiting separately
+	// Handle rate limiting and plan limits separately
 	if resp.StatusCode == http.StatusTooManyRequests {
-		return parseRateLimitError(resp, body)
+		return parseTooManyRequests(resp, body)
 	}
 
 	// Try to parse JSON error body for all error responses
@@ -165,31 +165,50 @@ func parseDetailMessage(detail json.RawMessage) string {
 	return string(detail)
 }
 
-func parseRateLimitError(resp *http.Response, body []byte) *RateLimitError {
-	retryAfter := 60 * time.Second // Default
+// The API names the class of a 429 in the X-Error-Class header.
+const (
+	errorClassHeader            = "X-Error-Class"
+	errorClassMaxActiveResource = "NotteApiMaxActiveResourcesError"
+	errorClassWorkspaceCapacity = "WorkspaceCapacityError"
+)
 
+// parseTooManyRequests tells a plan limit, which no retry fixes, from a
+// workspace busy with other work and from a genuine rate limit.
+func parseTooManyRequests(resp *http.Response, body []byte) error {
+	message := SanitizeMessage(rawErrorMessage(body))
+
+	var retryAfter time.Duration
 	if header := resp.Header.Get("Retry-After"); header != "" {
-		if seconds, err := strconv.Atoi(header); err == nil {
+		if seconds, err := strconv.Atoi(header); err == nil && seconds >= 0 {
 			retryAfter = time.Duration(seconds) * time.Second
 		}
 	}
 
-	// Try to extract error message from response body
+	switch resp.Header.Get(errorClassHeader) {
+	case errorClassMaxActiveResource:
+		return &PlanLimitError{Message: message, StatusCode: resp.StatusCode}
+	case errorClassWorkspaceCapacity:
+		return &RateLimitError{RetryAfter: retryAfter, Message: message, Capacity: true}
+	}
+
+	if retryAfter == 0 {
+		retryAfter = 60 * time.Second // Default for a rate limit without Retry-After
+	}
+	return &RateLimitError{RetryAfter: retryAfter, Message: message}
+}
+
+// rawErrorMessage reads the message of an error body, or the body itself when
+// it is not one of the API's JSON error shapes.
+func rawErrorMessage(body []byte) string {
 	var message string
 	var apiResp apiErrorResponse
 	if err := json.Unmarshal(body, &apiResp); err == nil {
 		message = extractErrorMessage(&apiResp)
 	}
-
-	// If JSON parsing failed, use raw body as message
 	if message == "" && len(body) > 0 {
 		message = string(body)
 	}
-
-	return &RateLimitError{
-		RetryAfter: retryAfter,
-		Message:    SanitizeMessage(message),
-	}
+	return message
 }
 
 // SanitizeMessage cleans error messages for safe display

@@ -37,24 +37,62 @@ func (e *ValidationError) Error() string {
 
 // RateLimitError indicates rate limiting with retry guidance
 type RateLimitError struct {
+	// RetryAfter is how long to wait before retrying. Zero means the server
+	// did not say, and the message then gives no time.
 	RetryAfter time.Duration
 	Message    string // The actual error message from the API
+	// Capacity marks a workspace that is busy with other work rather than
+	// over a request rate. Its message is printed as the API wrote it.
+	Capacity bool
 }
 
 func (e *RateLimitError) Error() string {
-	var timeMsg string
-	seconds := int(e.RetryAfter.Seconds())
-	if seconds < 60 {
-		timeMsg = fmt.Sprintf("%d seconds", seconds)
-	} else {
-		minutes := int(e.RetryAfter.Minutes())
-		timeMsg = fmt.Sprintf("%d minutes", minutes)
+	var msg string
+	switch {
+	case e.Capacity && e.Message != "":
+		msg = e.Message
+	case e.Capacity:
+		msg = "workspace is at capacity, wait for active work to finish"
+	case e.Message != "":
+		msg = "rate limit exceeded: " + e.Message
+	default:
+		msg = "rate limit exceeded: too many requests"
 	}
+	if e.RetryAfter > 0 {
+		msg += " (retry after " + formatWait(e.RetryAfter) + ")"
+	}
+	return msg
+}
 
-	if e.Message != "" {
-		return fmt.Sprintf("rate limit exceeded: %s (retry after %s)", e.Message, timeMsg)
+// formatWait writes a wait in whole seconds under a minute and whole minutes
+// otherwise, in the singular for one.
+func formatWait(d time.Duration) string {
+	if seconds := int(d.Seconds()); seconds < 60 {
+		return pluralize(seconds, "second")
 	}
-	return fmt.Sprintf("rate limit exceeded: too many requests (retry after %s)", timeMsg)
+	return pluralize(int(d.Minutes()), "minute")
+}
+
+func pluralize(n int, unit string) string {
+	if n == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%d %ss", n, unit)
+}
+
+// PlanLimitError is a refusal because the account's plan allows no more of a
+// resource, such as active sessions or vaults. Retrying does not help until
+// something is closed or the plan changes, so it carries no retry time.
+type PlanLimitError struct {
+	Message    string // The API's message, which says what to close or upgrade
+	StatusCode int
+}
+
+func (e *PlanLimitError) Error() string {
+	if e.Message == "" {
+		return "plan limit reached: close some resources or upgrade your plan"
+	}
+	return e.Message
 }
 
 // AuthError represents authentication/authorization failures

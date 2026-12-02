@@ -493,7 +493,7 @@ Fields are added over time and are not renamed or removed.
   | Exit | `code` | Meaning |
   | --- | --- | --- |
   | 0 | | Success |
-  | 1 | `error`, `api_error` | Any other failure |
+  | 1 | `error`, `api_error`, `plan_limit` | Any other failure; `plan_limit` means the plan allows no more of a resource, so close some or upgrade instead of retrying |
   | 2 | `usage` | Wrong flags or arguments; nothing was sent |
   | 3 | `unauthorized` | Not signed in, or the API rejected the key |
   | 4 | `not_found` | The API has no such resource |
