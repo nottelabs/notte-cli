@@ -3982,14 +3982,38 @@ type ManagedCheckoutBuyer struct {
 	Street *string `json:"street,omitempty"`
 }
 
+// ManagedCheckoutResult defines model for ManagedCheckoutResult.
+type ManagedCheckoutResult struct {
+	// DurationMs How long the checkout took.
+	DurationMs *int `json:"duration_ms,omitempty"`
+
+	// Error Why the checkout stopped short of payment, when it did.
+	Error *string `json:"error,omitempty"`
+
+	// FinalUrl The page the run ended on.
+	FinalUrl *string `json:"final_url,omitempty"`
+
+	// Outcome `reached_payment` (the checkout showed its payment choice; nothing was paid), `out_of_stock`, `not_deliverable`, `blocked` (the store's bot protection refused the run), `buyer_rejected` (the store refused the given buyer) or `failed`.
+	Outcome string `json:"outcome"`
+
+	// ProductUrl The product bought: yours, else null.
+	ProductUrl *string `json:"product_url,omitempty"`
+
+	// ReachedPayment Whether the checkout showed its payment choice.
+	ReachedPayment bool `json:"reached_payment"`
+
+	// Stage The furthest stage reached: `home`, `product`, `added_to_cart`, `cart`, `checkout` or `checkout_details`.
+	Stage *string `json:"stage,omitempty"`
+}
+
 // ManagedCheckoutRunRequest defines model for ManagedCheckoutRunRequest.
 type ManagedCheckoutRunRequest struct {
 	Buyer *ManagedCheckoutBuyer `json:"buyer,omitempty"`
 
-	// ProductUrl A product page of the store. Without it the run buys the store's default product.
+	// ProductUrl Optional. An http(s) product page of the store. Without it the run buys the store's default product.
 	ProductUrl *string `json:"product_url,omitempty"`
 
-	// Store The store, as its checkout function names it: "zara-uk", "gymshark-us".
+	// Store Required. The store, as its checkout function names it: "zara-uk", "gymshark-us".
 	Store string `json:"store"`
 }
 
@@ -3998,10 +4022,8 @@ type ManagedCheckoutRunResponse struct {
 	CreatedAt FlexibleTime `json:"created_at"`
 
 	// Error For a failed run: why it failed.
-	Error *string `json:"error,omitempty"`
-
-	// Result For a completed run: the checkout outcome (`outcome`, `reached_payment`, `stage`, ...).
-	Result *map[string]interface{} `json:"result,omitempty"`
+	Error  *string                `json:"error,omitempty"`
+	Result *ManagedCheckoutResult `json:"result,omitempty"`
 
 	// RunId The run's id: a function run of the store's checkout function.
 	RunId string `json:"run_id"`
