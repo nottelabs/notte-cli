@@ -160,6 +160,10 @@ notte sessions start \
   --viewport-height <pixels>              # Viewport height
   --proxy                                  # Use default proxy rotation
   --proxy-country <code>                  # Proxy with specific country (e.g. us, gb, fr)
+  --proxy-tailnet-exit-node <node>        # Route public traffic through a Tailscale exit node
+                                          # (stable node ID, hostname, MagicDNS name or IP).
+                                          # Uses the workspace's Tailscale connection unless
+                                          # --proxy-tailnet-client-id/-secret are given
   --no-solve-captchas                     # Turn OFF captcha solving (on by default)
   --no-file-storage                       # Detach FileStorage (attached by default).
                                           # Disables page download and files --from session

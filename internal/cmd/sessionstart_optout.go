@@ -90,11 +90,25 @@ func applySessionStartOptOuts(cmd *cobra.Command, body *api.ApiSessionStartReque
 // validateSessionStartProxyFlags reports more than one proxy kind being
 // selected. Same reasoning as above: this used to run after the current session
 // had already been stopped.
+// Each entry is one proxy kind; any of its flags selects it, so the tailnet
+// client ID and exit node together are still a single kind.
 func validateSessionStartProxyFlags(cmd *cobra.Command) error {
 	var set []string
-	for _, name := range []string{"proxy", "proxy-country", "proxy-external-server", "proxy-tailnet-client-id", "tunnel"} {
-		if cmd.Flags().Changed(name) {
-			set = append(set, "--"+name)
+	for _, kind := range [][]string{
+		{"proxy"},
+		{"proxy-country"},
+		{"proxy-external-server"},
+		{"proxy-tailnet-client-id", "proxy-tailnet-exit-node"},
+		{"tunnel"},
+	} {
+		var used []string
+		for _, name := range kind {
+			if cmd.Flags().Changed(name) {
+				used = append(used, "--"+name)
+			}
+		}
+		if len(used) > 0 {
+			set = append(set, strings.Join(used, " "))
 		}
 	}
 	if len(set) > 1 {

@@ -35,6 +35,7 @@ var (
 	sessionsStartProxyExtPassword      string
 	sessionsStartProxyTailClientID     string
 	sessionsStartProxyTailClientSecret string
+	sessionsStartProxyTailExitNode     string
 	sessionsStartTunnel                string
 	sessionsStartExtraHttpHeaders      string
 	sessionsStartCount                 int
@@ -425,6 +426,7 @@ func init() {
 	sessionsStartCmd.Flags().StringVar(&sessionsStartProxyExtPassword, "proxy-external-password", "", "External proxy password")
 	sessionsStartCmd.Flags().StringVar(&sessionsStartProxyTailClientID, "proxy-tailnet-client-id", "", "Tailnet OAuth client ID. Enables Tailscale proxy")
 	sessionsStartCmd.Flags().StringVar(&sessionsStartProxyTailClientSecret, "proxy-tailnet-client-secret", "", "Tailnet OAuth client secret")
+	sessionsStartCmd.Flags().StringVar(&sessionsStartProxyTailExitNode, "proxy-tailnet-exit-node", "", "Tailscale exit node for public traffic (stable node ID, hostname, MagicDNS name or Tailscale IP). Enables Tailscale proxy; without --proxy-tailnet-client-id it uses the workspace's Tailscale connection")
 	sessionsStartCmd.Flags().StringVar(&sessionsStartTunnel, "tunnel", "", "Route public traffic through a saved tunnel (see `notte tunnel up`)")
 	// Manual flag for extra HTTP headers (map type not auto-generated)
 	sessionsStartCmd.Flags().StringVar(&sessionsStartExtraHttpHeaders, "extra-http-headers", "", `Extra HTTP headers as JSON (e.g. '{"Authorization": "Bearer xxx"}')`)
@@ -764,10 +766,16 @@ func runSessionsStart(cmd *cobra.Command, args []string) error {
 		proxyItems = append(proxyItems, item)
 	}
 
-	if cmd.Flags().Changed("proxy-tailnet-client-id") {
-		tail := api.TailnetProxy{OauthClientId: &sessionsStartProxyTailClientID}
-		if cmd.Flags().Changed("proxy-tailnet-client-secret") {
-			tail.OauthClientSecret = &sessionsStartProxyTailClientSecret
+	if cmd.Flags().Changed("proxy-tailnet-client-id") || cmd.Flags().Changed("proxy-tailnet-exit-node") {
+		var tail api.TailnetProxy
+		if cmd.Flags().Changed("proxy-tailnet-client-id") {
+			tail.OauthClientId = &sessionsStartProxyTailClientID
+			if cmd.Flags().Changed("proxy-tailnet-client-secret") {
+				tail.OauthClientSecret = &sessionsStartProxyTailClientSecret
+			}
+		}
+		if cmd.Flags().Changed("proxy-tailnet-exit-node") {
+			tail.ExitNode = &sessionsStartProxyTailExitNode
 		}
 		var item api.ApiSessionStartRequest_Proxies_0_Item
 		if err := item.FromTailnetProxy(tail); err != nil {
