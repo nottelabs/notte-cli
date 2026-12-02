@@ -3311,7 +3311,8 @@ type FunctionRunListItemResponseStatus string
 
 // FunctionRunUpdateRequest defines model for FunctionRunUpdateRequest.
 type FunctionRunUpdateRequest struct {
-	Error *FunctionRunError `json:"error,omitempty"`
+	Error            *FunctionRunError `json:"error,omitempty"`
+	ExecutionClaimId *string           `json:"execution_claim_id,omitempty"`
 
 	// Logs The logs of the function run
 	Logs     *[]string                       `json:"logs,omitempty"`
