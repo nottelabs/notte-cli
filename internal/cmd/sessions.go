@@ -58,130 +58,206 @@ var (
 	sessionStepsLimit         int
 )
 
-// GetCurrentSessionID returns the session ID from flag, env var, or file (in priority order)
+// GetCurrentSessionID returns the session ID from the --session-id flag, the
+// NOTTE_SESSION_ID env var, or the stored current session, in that order.
 func GetCurrentSessionID() string {
-	// 1. Check --session-id flag (already in sessionID variable if set)
 	if sessionID != "" {
 		return sessionID
 	}
-
-	// 2. Check NOTTE_SESSION_ID env var
 	if envID := os.Getenv(config.EnvSessionID); envID != "" {
 		return envID
 	}
-
-	// 3. Check current_session file
-	configDir, err := config.Dir()
-	if err != nil {
-		return ""
-	}
-	data, err := os.ReadFile(filepath.Join(configDir, config.CurrentSessionFile))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
+	id, _ := storedCurrentSession()
+	return id
 }
 
-// setCurrentSession saves the session ID to the current_session file
+// sessionStateDirs returns where the current session is kept: the caller's
+// own directory (empty when there is no caller, see session_caller.go) and
+// the config directory, which holds the machine-wide fallback.
+func sessionStateDirs() (caller, global string, err error) {
+	global, err = config.Dir()
+	if err != nil {
+		return "", "", err
+	}
+	return callerStateDir(global), global, nil
+}
+
+// storedCurrentSession returns the current session and the directory that
+// holds it. The caller's own state wins, even when it says there is none
+// because its session was stopped: falling back then would hand it a session
+// another program started. A caller that never started or pinned a session
+// uses the last one started or pinned on this machine.
+func storedCurrentSession() (id, dir string) {
+	caller, global, err := sessionStateDirs()
+	if err != nil {
+		return "", ""
+	}
+	if caller != "" {
+		if id, ok := readStateFile(caller, config.CurrentSessionFile); ok {
+			return id, caller
+		}
+	}
+	id, _ = readStateFile(global, config.CurrentSessionFile)
+	return id, global
+}
+
+func readStateFile(dir, name string) (string, bool) {
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return "", false
+	}
+	return strings.TrimSpace(string(data)), true
+}
+
+// writeStateFile replaces a state file in one step, so a command running at
+// the same time never reads it half written.
+func writeStateFile(dir, name, content string) error {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, "."+name+".*")
+	if err != nil {
+		return err
+	}
+	if _, err := tmp.WriteString(content); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Chmod(tmp.Name(), 0o600); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	if err := os.Rename(tmp.Name(), filepath.Join(dir, name)); err != nil {
+		_ = os.Remove(tmp.Name())
+		return err
+	}
+	now := time.Now()
+	_ = os.Chtimes(dir, now, now) // marks the caller's state as in use
+	return nil
+}
+
+func removeStateFile(dir, name string) error {
+	if err := os.Remove(filepath.Join(dir, name)); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	return nil
+}
+
+// eachStateDir runs fn on the caller's directory, if any, then the
+// machine-wide one, and returns the first error.
+func eachStateDir(fn func(dir string, isCaller bool) error) error {
+	caller, global, err := sessionStateDirs()
+	if err != nil {
+		return err
+	}
+	var first error
+	if caller != "" {
+		first = fn(caller, true)
+	}
+	if err := fn(global, false); err != nil && first == nil {
+		first = err
+	}
+	return first
+}
+
+// setCurrentSession makes id the caller's current session and the
+// machine-wide fallback.
 func setCurrentSession(id string) error {
-	configDir, err := config.Dir()
-	if err != nil {
-		return err
+	err := eachStateDir(func(dir string, _ bool) error {
+		return writeStateFile(dir, config.CurrentSessionFile, id)
+	})
+	if caller, global, dirErr := sessionStateDirs(); dirErr == nil && caller != "" {
+		pruneCallerStates(global, caller)
 	}
-	// Ensure directory exists
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(configDir, config.CurrentSessionFile), []byte(id), 0o600)
+	return err
 }
 
-// clearCurrentSession removes the current_session file
+// clearCurrentSession leaves the caller without a current session, without
+// falling back to another program's, and clears the machine-wide fallback.
 func clearCurrentSession() error {
-	configDir, err := config.Dir()
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(configDir, config.CurrentSessionFile)
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return eachStateDir(func(dir string, isCaller bool) error {
+		return clearSessionFile(dir, isCaller)
+	})
 }
 
-// setCurrentViewerURL saves the viewer URL to the current_viewer_url file
+// clearSessionFile empties the caller's record, which tells later commands
+// it has no session, and removes the machine-wide one.
+func clearSessionFile(dir string, isCaller bool) error {
+	if isCaller {
+		return writeStateFile(dir, config.CurrentSessionFile, "")
+	}
+	return removeStateFile(dir, config.CurrentSessionFile)
+}
+
+// forgetSession clears the stored current session wherever it is id, with
+// its viewer link and expiry, after id stopped. Another program's current
+// session is left alone.
+func forgetSession(id string) {
+	_ = eachStateDir(func(dir string, isCaller bool) error {
+		if current, ok := readStateFile(dir, config.CurrentSessionFile); !ok || current != id {
+			return nil
+		}
+		_ = clearSessionFile(dir, isCaller)
+		_ = removeStateFile(dir, config.CurrentViewerURLFile)
+		_ = removeStateFile(dir, config.CurrentSessionExpiryFile)
+		return nil
+	})
+}
+
+// setCurrentViewerURL saves the current session's viewer URL
 func setCurrentViewerURL(url string) error {
-	configDir, err := config.Dir()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(configDir, config.CurrentViewerURLFile), []byte(url), 0o600)
+	return eachStateDir(func(dir string, _ bool) error {
+		return writeStateFile(dir, config.CurrentViewerURLFile, url)
+	})
 }
 
-// getCurrentViewerURL reads the viewer URL from the current_viewer_url file
+// getCurrentViewerURL reads the current session's viewer URL
 func getCurrentViewerURL() string {
-	configDir, err := config.Dir()
-	if err != nil {
+	_, dir := storedCurrentSession()
+	if dir == "" {
 		return ""
 	}
-	data, err := os.ReadFile(filepath.Join(configDir, config.CurrentViewerURLFile))
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(data))
+	url, _ := readStateFile(dir, config.CurrentViewerURLFile)
+	return url
 }
 
-// clearCurrentViewerURL removes the current_viewer_url file
+// clearCurrentViewerURL removes the stored viewer URL
 func clearCurrentViewerURL() error {
-	configDir, err := config.Dir()
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(configDir, config.CurrentViewerURLFile)
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return eachStateDir(func(dir string, _ bool) error {
+		return removeStateFile(dir, config.CurrentViewerURLFile)
+	})
 }
 
-// setCurrentSessionExpiry saves the session expiry timestamp to the current_session_expiry file
+// setCurrentSessionExpiry saves the current session's expiry timestamp
 func setCurrentSessionExpiry(t time.Time) error {
-	configDir, err := config.Dir()
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(configDir, 0o700); err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(configDir, config.CurrentSessionExpiryFile), []byte(t.Format(time.RFC3339)), 0o600)
+	return eachStateDir(func(dir string, _ bool) error {
+		return writeStateFile(dir, config.CurrentSessionExpiryFile, t.Format(time.RFC3339))
+	})
 }
 
-// getCurrentSessionExpiry reads the session expiry timestamp from the current_session_expiry file
+// getCurrentSessionExpiry reads the current session's expiry timestamp
 func getCurrentSessionExpiry() (time.Time, error) {
-	configDir, err := config.Dir()
-	if err != nil {
-		return time.Time{}, err
+	_, dir := storedCurrentSession()
+	if dir == "" {
+		return time.Time{}, os.ErrNotExist
 	}
-	data, err := os.ReadFile(filepath.Join(configDir, config.CurrentSessionExpiryFile))
-	if err != nil {
-		return time.Time{}, err
+	data, ok := readStateFile(dir, config.CurrentSessionExpiryFile)
+	if !ok {
+		return time.Time{}, os.ErrNotExist
 	}
-	return time.Parse(time.RFC3339, strings.TrimSpace(string(data)))
+	return time.Parse(time.RFC3339, data)
 }
 
-// clearCurrentSessionExpiry removes the current_session_expiry file
+// clearCurrentSessionExpiry removes the stored expiry timestamp
 func clearCurrentSessionExpiry() error {
-	configDir, err := config.Dir()
-	if err != nil {
-		return err
-	}
-	path := filepath.Join(configDir, config.CurrentSessionExpiryFile)
-	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	return nil
+	return eachStateDir(func(dir string, _ bool) error {
+		return removeStateFile(dir, config.CurrentSessionExpiryFile)
+	})
 }
 
 // sessionIDFromArgs accepts the session ID as a positional argument, the
@@ -705,14 +781,7 @@ func runSessionsStart(cmd *cobra.Command, args []string) error {
 		tunnelItem = &item
 	}
 
-	// Forget a pinned session whose maximum lifetime has passed.
-	if GetCurrentSessionID() != "" {
-		if expiry, err := getCurrentSessionExpiry(); err == nil && !expiry.IsZero() && time.Now().UTC().After(expiry) {
-			_ = clearCurrentSession()
-			_ = clearCurrentViewerURL()
-			_ = clearCurrentSessionExpiry()
-		}
-	}
+	previous := previousCurrentSession()
 	client, err := GetClient()
 	if err != nil {
 		return err
@@ -812,7 +881,7 @@ func runSessionsStart(cmd *cobra.Command, args []string) error {
 	}
 
 	if count > 1 {
-		return startSessions(ctx, client, body, count)
+		return startSessions(ctx, client, body, count, previous)
 	}
 
 	params := &api.SessionStartParams{}
@@ -828,13 +897,44 @@ func runSessionsStart(cmd *cobra.Command, args []string) error {
 	}
 
 	rememberCurrentSession(resp.JSON200)
-	return printSessionStarted(resp.JSON200, spinUp)
+	if err := printSessionStarted(resp.JSON200, spinUp); err != nil {
+		return err
+	}
+	noteReplacedSession(previous, resp.JSON200)
+	return nil
+}
+
+// previousCurrentSession returns this caller's current session before a start
+// replaces it, after forgetting one whose maximum lifetime has passed. The
+// machine-wide fallback is not this caller's session, so it is not returned.
+func previousCurrentSession() string {
+	id, dir := storedCurrentSession()
+	if id == "" {
+		return ""
+	}
+	if expiry, err := getCurrentSessionExpiry(); err == nil && !expiry.IsZero() && time.Now().UTC().After(expiry) {
+		forgetSession(id)
+		return ""
+	}
+	if caller, _, err := sessionStateDirs(); err != nil || (caller != "" && dir != caller) {
+		return ""
+	}
+	return id
+}
+
+// noteReplacedSession says when a start made another session current in
+// place of the one this caller had started or pinned, which keeps running.
+func noteReplacedSession(previous string, started *api.SessionResponse) {
+	if previous == "" || started == nil || previous == started.SessionId {
+		return
+	}
+	PrintInfo(fmt.Sprintf("Session %s is now the current session in place of %s, which keeps running. Go back to it with: notte sessions pin %s", started.SessionId, previous, previous))
 }
 
 // startSessions starts count sessions with the same settings in parallel. The
 // ones that started are shown even when others fail; the first becomes the
 // current session.
-func startSessions(ctx context.Context, client *api.NotteClient, body *api.SessionStartJSONRequestBody, count int) error {
+func startSessions(ctx context.Context, client *api.NotteClient, body *api.SessionStartJSONRequestBody, count int, previous string) error {
 	started := make([]*api.SessionResponse, count)
 	spinUps := make([]time.Duration, count)
 	failures := make([]error, count)
@@ -891,6 +991,7 @@ func startSessions(ctx context.Context, client *api.NotteClient, body *api.Sessi
 	} else if err := render(sessions); err != nil {
 		return err
 	}
+	noteReplacedSession(previous, &sessions[0])
 	if failed > 0 {
 		for _, err := range failures {
 			if err != nil {
@@ -1062,16 +1163,8 @@ func runSessionStop(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	// Clear current session only if it matches the stopped session
-	configDir, _ := config.Dir()
-	if configDir != "" {
-		data, _ := os.ReadFile(filepath.Join(configDir, config.CurrentSessionFile))
-		if strings.TrimSpace(string(data)) == sessionID {
-			_ = clearCurrentSession()
-			_ = clearCurrentViewerURL()
-			_ = clearCurrentSessionExpiry()
-		}
-	}
+	// Forget the stopped session wherever it is the current one.
+	forgetSession(sessionID)
 
 	return printDone("Stopped session "+sessionID, map[string]any{
 		"id":     sessionID,
