@@ -1641,7 +1641,7 @@ type ApiSessionStartRequest struct {
 	// MaxDurationMinutes Maximum session lifetime in minutes (absolute maximum, not affected by activity).
 	MaxDurationMinutes *int `json:"max_duration_minutes,omitempty"`
 
-	// Os The operating system the session's browser presents: windows or macos. When unset, each session gets one at random among those the environment offers.
+	// Os The operating system the session's browser presents: windows, macos or android. `android` starts an Android phone session: mobile viewport, touch and Android user agent, with the viewport taken from the device. When unset, each session gets windows or macos at random among those the environment offers.
 	Os *string `json:"os,omitempty"`
 
 	// PresetId Reusable launch preset revision from POST /launch-presets/recommend. Explicit request and saved profile settings take precedence. Does not navigate or restrict the session. During the pilot, starting with a preset returns 403 in production.

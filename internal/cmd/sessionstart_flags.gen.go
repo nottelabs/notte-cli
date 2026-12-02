@@ -49,7 +49,7 @@ var (
 	// Maximum session lifetime in minutes (absolute maximum, not affected by activity).
 	SessionStartMaxDurationMinutes int
 
-	// The operating system the session's browser presents: windows or macos. When unset, each session gets one at random among those the environment offers.
+	// The operating system the session's browser presents: windows, macos or android. `android` starts an Android phone session: mobile viewport, touch and Android user agent, with the viewport taken from the device. When unset, each session gets windows or macos at random among those the environment offers.
 	SessionStartOs string
 
 	// Reusable launch preset revision from POST /launch-presets/recommend. Explicit request and saved profile settings take precedence. Does not navigate or restrict the session. During the pilot, starting with a preset returns 403 in production.
@@ -102,7 +102,7 @@ func RegisterSessionStartFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&SessionStartIdleTimeoutMinutes, "idle-timeout-minutes", 0, "Idle timeout in minutes. Session closes after this period of inactivity (resets on each operation). (API default: 3)")
 	cmd.Flags().BoolVar(&SessionStartLogSession, "log-session", false, "Save browser session logs. False permanently disables saved logs, without disabling metering. (API default: true)")
 	cmd.Flags().IntVar(&SessionStartMaxDurationMinutes, "max-duration-minutes", 0, "Maximum session lifetime in minutes (absolute maximum, not affected by activity). (API default: 15)")
-	cmd.Flags().StringVar(&SessionStartOs, "os", "", "The operating system the session's browser presents: windows or macos. When unset, each session gets one at random among those the environment offers.")
+	cmd.Flags().StringVar(&SessionStartOs, "os", "", "The operating system the session's browser presents: windows, macos or android. `android` starts an Android phone session: mobile viewport, touch and Android user agent, with the viewport taken from the device. When unset, each session gets windows or macos at random among those the environment offers.")
 	cmd.Flags().StringVar(&SessionStartPresetId, "preset-id", "", "Reusable launch preset revision from POST /launch-presets/recommend. Explicit request and saved profile settings take precedence. Does not navigate or restrict the session. During the pilot, starting with a preset returns 403 in production.")
 	// profile (flattened object)
 	cmd.Flags().StringVar(&SessionStartProfileId, "profile-id", "", "Profile ID to use for this session")
