@@ -5652,7 +5652,7 @@ type SessionProfileSaveRequest struct {
 	// Name Create a new profile with this name and save into it. Mutually exclusive with profile_id.
 	Name *string `json:"name,omitempty"`
 
-	// ProfileId Existing profile to overwrite with the session's current browser state. Omit it together with name to save into the profile the session was started with.
+	// ProfileId Existing profile to save the session's current browser state into. Cookies are replaced; web storage is replaced only for the sites the session has open in a tab, and kept for every other site. Omit it together with name to save into the profile the session was started with.
 	ProfileId *string `json:"profile_id,omitempty"`
 }
 
