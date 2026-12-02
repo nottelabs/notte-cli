@@ -2488,6 +2488,11 @@ type CreateMonitor_Target struct {
 	union json.RawMessage
 }
 
+// CreateShareRequest defines model for CreateShareRequest.
+type CreateShareRequest struct {
+	ExpiresInMinutes *int `json:"expires_in_minutes,omitempty"`
+}
+
 // Credential defines model for Credential.
 type Credential struct {
 	Email    *string `json:"email,omitempty"`
@@ -3629,7 +3634,7 @@ type GlobalScrapeRequest struct {
 	// OnlyMainContent Whether to only scrape the main content of the page. If True, navbars, footers, etc. are excluded.
 	OnlyMainContent *bool `json:"only_main_content,omitempty"`
 
-	// Os The operating system the session's browser presents: windows or macos. When unset, each session gets one at random among those the environment offers.
+	// Os The operating system the session's browser presents: windows, macos or android. When unset, each session gets one at random among those the environment offers. An android session is a phone with a mobile viewport and touch input; its viewport comes from the device, so it cannot be combined with viewport_width, viewport_height or aspect_ratio.
 	Os      *string         `json:"os,omitempty"`
 	Profile *SessionProfile `json:"profile,omitempty"`
 
@@ -7479,6 +7484,11 @@ type DeleteSecretParams struct {
 	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
 }
 
+// SharedSessionParams defines parameters for SharedSession.
+type SharedSessionParams struct {
+	Authorization string `json:"authorization"`
+}
+
 // ListSessionsParams defines parameters for ListSessions.
 type ListSessionsParams struct {
 	// Page Page number
@@ -7693,6 +7703,24 @@ type SessionMouseReplayParams struct {
 
 // SessionResumeParams defines parameters for SessionResume.
 type SessionResumeParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// ListSharesParams defines parameters for ListShares.
+type ListSharesParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// CreateShareParams defines parameters for CreateShare.
+type CreateShareParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// RevokeShareParams defines parameters for RevokeShare.
+type RevokeShareParams struct {
 	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
 	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
 }
@@ -8002,6 +8030,9 @@ type CreatePaymentJSONRequestBody = PaymentRequest
 
 // SessionProfileSaveJSONRequestBody defines body for SessionProfileSave for application/json ContentType.
 type SessionProfileSaveJSONRequestBody = SessionProfileSaveRequest
+
+// CreateShareJSONRequestBody defines body for CreateShare for application/json ContentType.
+type CreateShareJSONRequestBody = CreateShareRequest
 
 // VaultCreateJSONRequestBody defines body for VaultCreate for application/json ContentType.
 type VaultCreateJSONRequestBody = VaultCreateRequest
@@ -18011,6 +18042,9 @@ type ClientInterface interface {
 	// DeleteSecret request
 	DeleteSecret(ctx context.Context, secretId string, params *DeleteSecretParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// SharedSession request
+	SharedSession(ctx context.Context, params *SharedSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListSessions request
 	ListSessions(ctx context.Context, params *ListSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -18121,6 +18155,17 @@ type ClientInterface interface {
 
 	// SessionResume request
 	SessionResume(ctx context.Context, sessionId string, params *SessionResumeParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListShares request
+	ListShares(ctx context.Context, sessionId string, params *ListSharesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateShareWithBody request with any body
+	CreateShareWithBody(ctx context.Context, sessionId string, params *CreateShareParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateShare(ctx context.Context, sessionId string, params *CreateShareParams, body CreateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// RevokeShare request
+	RevokeShare(ctx context.Context, sessionId string, shareId string, params *RevokeShareParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SessionSteps request
 	SessionSteps(ctx context.Context, sessionId string, params *SessionStepsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -20004,6 +20049,18 @@ func (c *Client) DeleteSecret(ctx context.Context, secretId string, params *Dele
 	return c.Client.Do(req)
 }
 
+func (c *Client) SharedSession(ctx context.Context, params *SharedSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSharedSessionRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) ListSessions(ctx context.Context, params *ListSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewListSessionsRequest(c.Server, params)
 	if err != nil {
@@ -20486,6 +20543,54 @@ func (c *Client) SessionMouseReplay(ctx context.Context, sessionId string, param
 
 func (c *Client) SessionResume(ctx context.Context, sessionId string, params *SessionResumeParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSessionResumeRequest(c.Server, sessionId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListShares(ctx context.Context, sessionId string, params *ListSharesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListSharesRequest(c.Server, sessionId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateShareWithBody(ctx context.Context, sessionId string, params *CreateShareParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShareRequestWithBody(c.Server, sessionId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateShare(ctx context.Context, sessionId string, params *CreateShareParams, body CreateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateShareRequest(c.Server, sessionId, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) RevokeShare(ctx context.Context, sessionId string, shareId string, params *RevokeShareParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRevokeShareRequest(c.Server, sessionId, shareId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -30552,6 +30657,46 @@ func NewDeleteSecretRequest(server string, secretId string, params *DeleteSecret
 	return req, nil
 }
 
+// NewSharedSessionRequest generates requests for SharedSession
+func NewSharedSessionRequest(server string, params *SharedSessionParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/session-shares/view")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		var headerParam0 string
+
+		headerParam0, err = runtime.StyleParamWithLocation("simple", false, "authorization", runtime.ParamLocationHeader, params.Authorization)
+		if err != nil {
+			return nil, err
+		}
+
+		req.Header.Set("authorization", headerParam0)
+
+	}
+
+	return req, nil
+}
+
 // NewListSessionsRequest generates requests for ListSessions
 func NewListSessionsRequest(server string, params *ListSessionsParams) (*http.Request, error) {
 	var err error
@@ -33031,6 +33176,206 @@ func NewSessionResumeRequest(server string, sessionId string, params *SessionRes
 	return req, nil
 }
 
+// NewListSharesRequest generates requests for ListShares
+func NewListSharesRequest(server string, sessionId string, params *ListSharesParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/sessions/%s/shares", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCreateShareRequest calls the generic CreateShare builder with application/json body
+func NewCreateShareRequest(server string, sessionId string, params *CreateShareParams, body CreateShareJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateShareRequestWithBody(server, sessionId, params, "application/json", bodyReader)
+}
+
+// NewCreateShareRequestWithBody generates requests for CreateShare with any type of body
+func NewCreateShareRequestWithBody(server string, sessionId string, params *CreateShareParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/sessions/%s/shares", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewRevokeShareRequest generates requests for RevokeShare
+func NewRevokeShareRequest(server string, sessionId string, shareId string, params *RevokeShareParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "share_id", runtime.ParamLocationPath, shareId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/sessions/%s/shares/%s", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewSessionStepsRequest generates requests for SessionSteps
 func NewSessionStepsRequest(server string, sessionId string, params *SessionStepsParams) (*http.Request, error) {
 	var err error
@@ -34654,6 +34999,9 @@ type ClientWithResponsesInterface interface {
 	// DeleteSecretWithResponse request
 	DeleteSecretWithResponse(ctx context.Context, secretId string, params *DeleteSecretParams, reqEditors ...RequestEditorFn) (*DeleteSecretResult, error)
 
+	// SharedSessionWithResponse request
+	SharedSessionWithResponse(ctx context.Context, params *SharedSessionParams, reqEditors ...RequestEditorFn) (*SharedSessionResult, error)
+
 	// ListSessionsWithResponse request
 	ListSessionsWithResponse(ctx context.Context, params *ListSessionsParams, reqEditors ...RequestEditorFn) (*ListSessionsResult, error)
 
@@ -34764,6 +35112,17 @@ type ClientWithResponsesInterface interface {
 
 	// SessionResumeWithResponse request
 	SessionResumeWithResponse(ctx context.Context, sessionId string, params *SessionResumeParams, reqEditors ...RequestEditorFn) (*SessionResumeResult, error)
+
+	// ListSharesWithResponse request
+	ListSharesWithResponse(ctx context.Context, sessionId string, params *ListSharesParams, reqEditors ...RequestEditorFn) (*ListSharesResult, error)
+
+	// CreateShareWithBodyWithResponse request with any body
+	CreateShareWithBodyWithResponse(ctx context.Context, sessionId string, params *CreateShareParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShareResult, error)
+
+	CreateShareWithResponse(ctx context.Context, sessionId string, params *CreateShareParams, body CreateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShareResult, error)
+
+	// RevokeShareWithResponse request
+	RevokeShareWithResponse(ctx context.Context, sessionId string, shareId string, params *RevokeShareParams, reqEditors ...RequestEditorFn) (*RevokeShareResult, error)
 
 	// SessionStepsWithResponse request
 	SessionStepsWithResponse(ctx context.Context, sessionId string, params *SessionStepsParams, reqEditors ...RequestEditorFn) (*SessionStepsResult, error)
@@ -37361,6 +37720,29 @@ func (r DeleteSecretResult) StatusCode() int {
 	return 0
 }
 
+type SharedSessionResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r SharedSessionResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SharedSessionResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListSessionsResult struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -38023,6 +38405,74 @@ func (r SessionResumeResult) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r SessionResumeResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListSharesResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ListSharesResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListSharesResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateShareResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *map[string]interface{}
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateShareResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateShareResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type RevokeShareResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r RevokeShareResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RevokeShareResult) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -39663,6 +40113,15 @@ func (c *ClientWithResponses) DeleteSecretWithResponse(ctx context.Context, secr
 	return ParseDeleteSecretResult(rsp)
 }
 
+// SharedSessionWithResponse request returning *SharedSessionResult
+func (c *ClientWithResponses) SharedSessionWithResponse(ctx context.Context, params *SharedSessionParams, reqEditors ...RequestEditorFn) (*SharedSessionResult, error) {
+	rsp, err := c.SharedSession(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSharedSessionResult(rsp)
+}
+
 // ListSessionsWithResponse request returning *ListSessionsResult
 func (c *ClientWithResponses) ListSessionsWithResponse(ctx context.Context, params *ListSessionsParams, reqEditors ...RequestEditorFn) (*ListSessionsResult, error) {
 	rsp, err := c.ListSessions(ctx, params, reqEditors...)
@@ -40018,6 +40477,41 @@ func (c *ClientWithResponses) SessionResumeWithResponse(ctx context.Context, ses
 		return nil, err
 	}
 	return ParseSessionResumeResult(rsp)
+}
+
+// ListSharesWithResponse request returning *ListSharesResult
+func (c *ClientWithResponses) ListSharesWithResponse(ctx context.Context, sessionId string, params *ListSharesParams, reqEditors ...RequestEditorFn) (*ListSharesResult, error) {
+	rsp, err := c.ListShares(ctx, sessionId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListSharesResult(rsp)
+}
+
+// CreateShareWithBodyWithResponse request with arbitrary body returning *CreateShareResult
+func (c *ClientWithResponses) CreateShareWithBodyWithResponse(ctx context.Context, sessionId string, params *CreateShareParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateShareResult, error) {
+	rsp, err := c.CreateShareWithBody(ctx, sessionId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShareResult(rsp)
+}
+
+func (c *ClientWithResponses) CreateShareWithResponse(ctx context.Context, sessionId string, params *CreateShareParams, body CreateShareJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateShareResult, error) {
+	rsp, err := c.CreateShare(ctx, sessionId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateShareResult(rsp)
+}
+
+// RevokeShareWithResponse request returning *RevokeShareResult
+func (c *ClientWithResponses) RevokeShareWithResponse(ctx context.Context, sessionId string, shareId string, params *RevokeShareParams, reqEditors ...RequestEditorFn) (*RevokeShareResult, error) {
+	rsp, err := c.RevokeShare(ctx, sessionId, shareId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRevokeShareResult(rsp)
 }
 
 // SessionStepsWithResponse request returning *SessionStepsResult
@@ -43803,6 +44297,39 @@ func ParseDeleteSecretResult(rsp *http.Response) (*DeleteSecretResult, error) {
 	return response, nil
 }
 
+// ParseSharedSessionResult parses an HTTP response from a SharedSessionWithResponse call
+func ParseSharedSessionResult(rsp *http.Response) (*SharedSessionResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SharedSessionResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseListSessionsResult parses an HTTP response from a ListSessionsWithResponse call
 func ParseListSessionsResult(rsp *http.Response) (*ListSessionsResult, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -44758,6 +45285,98 @@ func ParseSessionResumeResult(rsp *http.Response) (*SessionResumeResult, error) 
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListSharesResult parses an HTTP response from a ListSharesWithResponse call
+func ParseListSharesResult(rsp *http.Response) (*ListSharesResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListSharesResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateShareResult parses an HTTP response from a CreateShareWithResponse call
+func ParseCreateShareResult(rsp *http.Response) (*CreateShareResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateShareResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseRevokeShareResult parses an HTTP response from a RevokeShareWithResponse call
+func ParseRevokeShareResult(rsp *http.Response) (*RevokeShareResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RevokeShareResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
