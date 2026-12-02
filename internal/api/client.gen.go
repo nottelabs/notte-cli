@@ -756,6 +756,13 @@ const (
 	ManagedAuthReadinessStatusFailed         ManagedAuthReadinessStatus = "failed"
 )
 
+// Defines values for ManagedCheckoutRunResponseStatus.
+const (
+	ManagedCheckoutRunResponseStatusCompleted ManagedCheckoutRunResponseStatus = "completed"
+	ManagedCheckoutRunResponseStatusFailed    ManagedCheckoutRunResponseStatus = "failed"
+	ManagedCheckoutRunResponseStatusRunning   ManagedCheckoutRunResponseStatus = "running"
+)
+
 // Defines values for MouseClickActionButton.
 const (
 	MouseClickActionButtonLeft   MouseClickActionButton = "left"
@@ -860,12 +867,12 @@ const (
 
 // Defines values for PaymentConnectionStatusResponseStatus.
 const (
-	PaymentConnectionStatusResponseStatusAwaitingConnection PaymentConnectionStatusResponseStatus = "awaiting_connection"
-	PaymentConnectionStatusResponseStatusConnected          PaymentConnectionStatusResponseStatus = "connected"
-	PaymentConnectionStatusResponseStatusCreating           PaymentConnectionStatusResponseStatus = "creating"
-	PaymentConnectionStatusResponseStatusExpired            PaymentConnectionStatusResponseStatus = "expired"
-	PaymentConnectionStatusResponseStatusFailed             PaymentConnectionStatusResponseStatus = "failed"
-	PaymentConnectionStatusResponseStatusNotConnected       PaymentConnectionStatusResponseStatus = "not_connected"
+	AwaitingConnection PaymentConnectionStatusResponseStatus = "awaiting_connection"
+	Connected          PaymentConnectionStatusResponseStatus = "connected"
+	Creating           PaymentConnectionStatusResponseStatus = "creating"
+	Expired            PaymentConnectionStatusResponseStatus = "expired"
+	Failed             PaymentConnectionStatusResponseStatus = "failed"
+	NotConnected       PaymentConnectionStatusResponseStatus = "not_connected"
 )
 
 // Defines values for PaymentDisconnectResponseMode.
@@ -3944,6 +3951,67 @@ type ManagedAuthReadiness struct {
 
 // ManagedAuthReadinessStatus defines model for ManagedAuthReadiness.Status.
 type ManagedAuthReadinessStatus string
+
+// ManagedCheckoutBuyer defines model for ManagedCheckoutBuyer.
+type ManagedCheckoutBuyer struct {
+	// AddressLine1 House number and street: "14 Oakfield Road".
+	AddressLine1 string `json:"address_line1"`
+	City         string `json:"city"`
+
+	// Country ISO 3166-1 alpha-2 code of the store's country.
+	Country     *string `json:"country,omitempty"`
+	Email       string  `json:"email"`
+	FirstName   string  `json:"first_name"`
+	HouseNumber *string `json:"house_number,omitempty"`
+
+	// IdDocument National identity document number, for the few stores that ask for one.
+	IdDocument *string `json:"id_document,omitempty"`
+	LastName   string  `json:"last_name"`
+
+	// Phone National ("07700 900123") or international digits.
+	Phone    *string `json:"phone,omitempty"`
+	Postcode string  `json:"postcode"`
+
+	// State US: the state code, e.g. "CA" (required). Optional elsewhere.
+	State  *string `json:"state,omitempty"`
+	Street *string `json:"street,omitempty"`
+}
+
+// ManagedCheckoutRunRequest defines model for ManagedCheckoutRunRequest.
+type ManagedCheckoutRunRequest struct {
+	Buyer *ManagedCheckoutBuyer `json:"buyer,omitempty"`
+
+	// ProductUrl A product page of the store. Without it the run buys the store's default product.
+	ProductUrl *string `json:"product_url,omitempty"`
+
+	// Store The store, as its checkout function names it: "zara-uk", "gymshark-us".
+	Store string `json:"store"`
+}
+
+// ManagedCheckoutRunResponse defines model for ManagedCheckoutRunResponse.
+type ManagedCheckoutRunResponse struct {
+	CreatedAt FlexibleTime `json:"created_at"`
+
+	// Error For a failed run: why it failed.
+	Error *string `json:"error,omitempty"`
+
+	// Result For a completed run: the checkout outcome (`outcome`, `reached_payment`, `stage`, ...).
+	Result *map[string]interface{} `json:"result,omitempty"`
+
+	// RunId The run's id: a function run of the store's checkout function.
+	RunId string `json:"run_id"`
+
+	// SessionId The browser session the run used, once started.
+	SessionId *string `json:"session_id,omitempty"`
+
+	// Status `running`, then `completed` (see `result`) or `failed` (see `error`).
+	Status    ManagedCheckoutRunResponseStatus `json:"status"`
+	Store     string                           `json:"store"`
+	UpdatedAt *string                          `json:"updated_at,omitempty"`
+}
+
+// ManagedCheckoutRunResponseStatus `running`, then `completed` (see `result`) or `failed` (see `error`).
+type ManagedCheckoutRunResponseStatus string
 
 // MapsBusiness defines model for MapsBusiness.
 type MapsBusiness struct {
@@ -7152,6 +7220,18 @@ type ConnectLinkSubmitParams struct {
 	XNotteConnectToken string `json:"X-Notte-Connect-Token"`
 }
 
+// ManagedCheckoutRunStartParams defines parameters for ManagedCheckoutRunStart.
+type ManagedCheckoutRunStartParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// ManagedCheckoutRunReadParams defines parameters for ManagedCheckoutRunRead.
+type ManagedCheckoutRunReadParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
 // ListPaymentRequestsParams defines parameters for ListPaymentRequests.
 type ListPaymentRequestsParams struct {
 	// Page Page number
@@ -7847,6 +7927,9 @@ type ConnectLinkMailboxSyncJSONRequestBody = ConnectLinkMailboxSyncRequest
 
 // ConnectLinkSubmitJSONRequestBody defines body for ConnectLinkSubmit for application/json ContentType.
 type ConnectLinkSubmitJSONRequestBody = ConnectLinkSubmitRequest
+
+// ManagedCheckoutRunStartJSONRequestBody defines body for ManagedCheckoutRunStart for application/json ContentType.
+type ManagedCheckoutRunStartJSONRequestBody = ManagedCheckoutRunRequest
 
 // ConnectPaymentWalletJSONRequestBody defines body for ConnectPaymentWallet for application/json ContentType.
 type ConnectPaymentWalletJSONRequestBody = PaymentConnectRequest
@@ -17808,6 +17891,14 @@ type ClientInterface interface {
 
 	ConnectLinkSubmit(ctx context.Context, params *ConnectLinkSubmitParams, body ConnectLinkSubmitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ManagedCheckoutRunStartWithBody request with any body
+	ManagedCheckoutRunStartWithBody(ctx context.Context, params *ManagedCheckoutRunStartParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ManagedCheckoutRunStart(ctx context.Context, params *ManagedCheckoutRunStartParams, body ManagedCheckoutRunStartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ManagedCheckoutRunRead request
+	ManagedCheckoutRunRead(ctx context.Context, runId string, params *ManagedCheckoutRunReadParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListPaymentRequests request
 	ListPaymentRequests(ctx context.Context, params *ListPaymentRequestsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -19375,6 +19466,42 @@ func (c *Client) ConnectLinkSubmitWithBody(ctx context.Context, params *ConnectL
 
 func (c *Client) ConnectLinkSubmit(ctx context.Context, params *ConnectLinkSubmitParams, body ConnectLinkSubmitJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewConnectLinkSubmitRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManagedCheckoutRunStartWithBody(ctx context.Context, params *ManagedCheckoutRunStartParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManagedCheckoutRunStartRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManagedCheckoutRunStart(ctx context.Context, params *ManagedCheckoutRunStartParams, body ManagedCheckoutRunStartJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManagedCheckoutRunStartRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ManagedCheckoutRunRead(ctx context.Context, runId string, params *ManagedCheckoutRunReadParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewManagedCheckoutRunReadRequest(c.Server, runId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -27997,6 +28124,132 @@ func NewConnectLinkSubmitRequestWithBody(server string, params *ConnectLinkSubmi
 	return req, nil
 }
 
+// NewManagedCheckoutRunStartRequest calls the generic ManagedCheckoutRunStart builder with application/json body
+func NewManagedCheckoutRunStartRequest(server string, params *ManagedCheckoutRunStartParams, body ManagedCheckoutRunStartJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewManagedCheckoutRunStartRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewManagedCheckoutRunStartRequestWithBody generates requests for ManagedCheckoutRunStart with any type of body
+func NewManagedCheckoutRunStartRequestWithBody(server string, params *ManagedCheckoutRunStartParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/managed-checkout/runs")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewManagedCheckoutRunReadRequest generates requests for ManagedCheckoutRunRead
+func NewManagedCheckoutRunReadRequest(server string, runId string, params *ManagedCheckoutRunReadParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "run_id", runtime.ParamLocationPath, runId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/managed-checkout/runs/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewListPaymentRequestsRequest generates requests for ListPaymentRequests
 func NewListPaymentRequestsRequest(server string, params *ListPaymentRequestsParams) (*http.Request, error) {
 	var err error
@@ -34281,6 +34534,14 @@ type ClientWithResponsesInterface interface {
 
 	ConnectLinkSubmitWithResponse(ctx context.Context, params *ConnectLinkSubmitParams, body ConnectLinkSubmitJSONRequestBody, reqEditors ...RequestEditorFn) (*ConnectLinkSubmitResult, error)
 
+	// ManagedCheckoutRunStartWithBodyWithResponse request with any body
+	ManagedCheckoutRunStartWithBodyWithResponse(ctx context.Context, params *ManagedCheckoutRunStartParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManagedCheckoutRunStartResult, error)
+
+	ManagedCheckoutRunStartWithResponse(ctx context.Context, params *ManagedCheckoutRunStartParams, body ManagedCheckoutRunStartJSONRequestBody, reqEditors ...RequestEditorFn) (*ManagedCheckoutRunStartResult, error)
+
+	// ManagedCheckoutRunReadWithResponse request
+	ManagedCheckoutRunReadWithResponse(ctx context.Context, runId string, params *ManagedCheckoutRunReadParams, reqEditors ...RequestEditorFn) (*ManagedCheckoutRunReadResult, error)
+
 	// ListPaymentRequestsWithResponse request
 	ListPaymentRequestsWithResponse(ctx context.Context, params *ListPaymentRequestsParams, reqEditors ...RequestEditorFn) (*ListPaymentRequestsResult, error)
 
@@ -36357,6 +36618,52 @@ func (r ConnectLinkSubmitResult) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r ConnectLinkSubmitResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ManagedCheckoutRunStartResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON202      *ManagedCheckoutRunResponse
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ManagedCheckoutRunStartResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManagedCheckoutRunStartResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ManagedCheckoutRunReadResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *ManagedCheckoutRunResponse
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ManagedCheckoutRunReadResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ManagedCheckoutRunReadResult) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -38970,6 +39277,32 @@ func (c *ClientWithResponses) ConnectLinkSubmitWithResponse(ctx context.Context,
 		return nil, err
 	}
 	return ParseConnectLinkSubmitResult(rsp)
+}
+
+// ManagedCheckoutRunStartWithBodyWithResponse request with arbitrary body returning *ManagedCheckoutRunStartResult
+func (c *ClientWithResponses) ManagedCheckoutRunStartWithBodyWithResponse(ctx context.Context, params *ManagedCheckoutRunStartParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ManagedCheckoutRunStartResult, error) {
+	rsp, err := c.ManagedCheckoutRunStartWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManagedCheckoutRunStartResult(rsp)
+}
+
+func (c *ClientWithResponses) ManagedCheckoutRunStartWithResponse(ctx context.Context, params *ManagedCheckoutRunStartParams, body ManagedCheckoutRunStartJSONRequestBody, reqEditors ...RequestEditorFn) (*ManagedCheckoutRunStartResult, error) {
+	rsp, err := c.ManagedCheckoutRunStart(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManagedCheckoutRunStartResult(rsp)
+}
+
+// ManagedCheckoutRunReadWithResponse request returning *ManagedCheckoutRunReadResult
+func (c *ClientWithResponses) ManagedCheckoutRunReadWithResponse(ctx context.Context, runId string, params *ManagedCheckoutRunReadParams, reqEditors ...RequestEditorFn) (*ManagedCheckoutRunReadResult, error) {
+	rsp, err := c.ManagedCheckoutRunRead(ctx, runId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseManagedCheckoutRunReadResult(rsp)
 }
 
 // ListPaymentRequestsWithResponse request returning *ListPaymentRequestsResult
@@ -42394,6 +42727,72 @@ func ParseConnectLinkSubmitResult(rsp *http.Response) (*ConnectLinkSubmitResult,
 			return nil, err
 		}
 		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseManagedCheckoutRunStartResult parses an HTTP response from a ManagedCheckoutRunStartWithResponse call
+func ParseManagedCheckoutRunStartResult(rsp *http.Response) (*ManagedCheckoutRunStartResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManagedCheckoutRunStartResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest ManagedCheckoutRunResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseManagedCheckoutRunReadResult parses an HTTP response from a ManagedCheckoutRunReadWithResponse call
+func ParseManagedCheckoutRunReadResult(rsp *http.Response) (*ManagedCheckoutRunReadResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ManagedCheckoutRunReadResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest ManagedCheckoutRunResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError
