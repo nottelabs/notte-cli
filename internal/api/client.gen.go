@@ -1655,7 +1655,7 @@ type ApiSessionStartRequest struct {
 	PresetId *string         `json:"preset_id,omitempty"`
 	Profile  *SessionProfile `json:"profile,omitempty"`
 
-	// Proxies List of custom proxies to use for the session. If True, the default proxies will be used. At most one `secret` entry routes its hosts through the caller's secret proxy; the other entry, if any, is the session's exit.
+	// Proxies List of custom proxies to use for the session. If True, the default proxies will be used. The exit entries are an order. `true`, and a `notte` entry without an `id`, stand for the workspace's proxy priority list (Settings > Proxies) at that position, with that entry's country, city and sticky session, then Notte's default pool; without a list, for Notte's default pool. The session starts on the first entry that can be used (the response carries a `PROXY_FALLBACK_USED` warning when it is not the first entry). Where proxy failover is enabled for the workspace, the proxy gateway also moves each connection down the later Notte entries that ask for the same country, city and sticky session when the one it uses fails, at the start and mid-session; it never moves to an `external` or tailnet entry. A tailnet exit can only be the first entry and has no mid-session failover: when its exit node is offline at the start, the session starts on the entries after it. At most one `secret` entry routes its hosts through the caller's secret proxy; it is not part of the order.
 	Proxies *ApiSessionStartRequest_Proxies `json:"proxies,omitempty"`
 
 	// RecordSession Save session replay. False permanently disables saved replay; Live View remains available.
@@ -1715,7 +1715,7 @@ type ApiSessionStartRequest_Proxies_0_Item struct {
 // ApiSessionStartRequestProxies1 defines model for .
 type ApiSessionStartRequestProxies1 = bool
 
-// ApiSessionStartRequest_Proxies List of custom proxies to use for the session. If True, the default proxies will be used. At most one `secret` entry routes its hosts through the caller's secret proxy; the other entry, if any, is the session's exit.
+// ApiSessionStartRequest_Proxies List of custom proxies to use for the session. If True, the default proxies will be used. The exit entries are an order. `true`, and a `notte` entry without an `id`, stand for the workspace's proxy priority list (Settings > Proxies) at that position, with that entry's country, city and sticky session, then Notte's default pool; without a list, for Notte's default pool. The session starts on the first entry that can be used (the response carries a `PROXY_FALLBACK_USED` warning when it is not the first entry). Where proxy failover is enabled for the workspace, the proxy gateway also moves each connection down the later Notte entries that ask for the same country, city and sticky session when the one it uses fails, at the start and mid-session; it never moves to an `external` or tailnet entry. A tailnet exit can only be the first entry and has no mid-session failover: when its exit node is offline at the start, the session starts on the entries after it. At most one `secret` entry routes its hosts through the caller's secret proxy; it is not part of the order.
 type ApiSessionStartRequest_Proxies struct {
 	union json.RawMessage
 }
