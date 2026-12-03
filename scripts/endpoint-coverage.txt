@@ -58,6 +58,10 @@ skip POST   /mailboxes/sync # mailboxes are managed from the console, not the CL
 skip GET    /mailboxes/{mailbox_id} # mailboxes are managed from the console, not the CLI
 skip PATCH  /mailboxes/{mailbox_id} # mailboxes are managed from the console, not the CLI
 skip DELETE /mailboxes/{mailbox_id} # mailboxes are managed from the console, not the CLI
+skip POST   /sessions/{session_id}/shares # share links are created from the console's session viewer and opened in a browser
+skip GET    /sessions/{session_id}/shares # share links are listed in the console's session viewer
+skip DELETE /sessions/{session_id}/shares/{share_id} # share links are revoked from the console's session viewer
+skip GET    /session-shares/view # serves the public page a share link opens, not an operation on your workspace
 
 # --- excluded from code generation, so no client method exists ---------------
 # See scripts/excluded-endpoints.txt, which strips these before oapi-codegen runs.
@@ -85,6 +89,11 @@ skip POST /sessions/{session_id}/pause # pausing a session is not yet exposed by
 skip POST /sessions/{session_id}/resume # resuming a paused session is not yet exposed by the CLI
 skip POST /launch-presets/recommend # launch presets are in a pilot; starting a session with one is not yet available in production
 skip GET /secret-proxy/host-presets # the secret proxy is configured in the console; the CLI has no secret-proxy commands yet
+skip GET /profiles/{profile_id}/session-config # saved profile session settings are not yet exposed by the CLI
+skip PUT /profiles/{profile_id}/session-config # saved profile session settings are not yet exposed by the CLI
+skip DELETE /profiles/{profile_id}/session-config # saved profile session settings are not yet exposed by the CLI
+skip POST /managed-checkout/runs # managed checkout runs are not yet exposed by the CLI
+skip GET /managed-checkout/runs/{run_id} # managed checkout runs are not yet exposed by the CLI
 
 # --- Data APIs not yet exposed by the CLI ------------------------------------
 skip GET /data # Data API commands are not yet exposed by the CLI
