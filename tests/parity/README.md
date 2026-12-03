@@ -11,6 +11,8 @@
 
 The pages are public act-bench tasks (`pages.json`). Each one is opened in one staging session and put into a known state with `setup_js`. The whole run takes about 30 seconds of one browser session.
 
+Use HTTPS pages only. Notte sessions refuse sites served only over plain HTTP (`net::ERR_BLOCKED_BY_CLIENT`), so such a page fails the run.
+
 ```sh
 NOTTE_API_KEY=... NOTTE_API_URL=https://us-staging.notte.cc make test-parity
 # or one page, with a CLI you built:

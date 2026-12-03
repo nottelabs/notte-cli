@@ -29,9 +29,10 @@
     "note": "a checkbox and a disabled field, untouched"
   },
   {
-    "name": "uitap-textinput",
-    "url": "http://uitestingplayground.com/textinput",
-    "setup_js": "(() => { const e = document.querySelector('#newButtonName'); e.value = 'Notte Button'; e.dispatchEvent(new Event('input', {bubbles: true})); })()"
+    "name": "textinput",
+    "url": "https://the-internet.herokuapp.com/forgot_password",
+    "note": "a plain text field with a typed value, next to a button",
+    "setup_js": "(() => { const e = document.querySelector('#email'); e.value = 'notte@example.com'; e.dispatchEvent(new Event('input', {bubbles: true})); })()"
   },
   {
     "name": "apg-radio",
