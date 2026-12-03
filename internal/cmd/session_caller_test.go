@@ -79,26 +79,68 @@ func TestFindCaller_ShellCallersUnderOneParent(t *testing.T) {
 	}
 }
 
-func TestRunsCommandString(t *testing.T) {
+// A shell running a command string passes it on; one running a script or an
+// interactive session is a caller. Options that take a value must not be read
+// as the script.
+func TestIsRelay_ShellArguments(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		want bool
 	}{
+		// Command strings.
 		{[]string{"sh", "-c", "notte"}, true},
 		{[]string{"bash", "-lc", "notte"}, true},
+		{[]string{"bash", "-cl", "notte"}, true},
 		{[]string{"zsh", "-c", "-l", "notte"}, true},
 		{[]string{"bash", "--login", "-c", "notte"}, true},
+		{[]string{"bash", "--rcfile", "/dev/null", "-c", "notte sessions start; other_work"}, true},
+		{[]string{"bash", "--init-file", "/tmp/init", "-ic", "notte"}, true},
+		{[]string{"bash", "--rcfile=/dev/null", "-c", "notte"}, true},
 		{[]string{"bash", "-o", "pipefail", "-c", "notte"}, true},
+		{[]string{"bash", "-eo", "pipefail", "-c", "notte"}, true},
+		{[]string{"bash", "-euxo", "pipefail", "-c", "notte"}, true},
+		{[]string{"bash", "-O", "extglob", "+O", "nullglob", "-c", "notte"}, true},
+		{[]string{"bash", "+o", "history", "-c", "notte"}, true},
+		{[]string{"zsh", "--emulate", "sh", "-c", "notte"}, true},
+		{[]string{"zsh", "-o", "errexit", "--no-rcs", "-c", "notte"}, true},
+		{[]string{"dash", "-e", "-c", "notte"}, true},
+		{[]string{"fish", "--init-command", "set x 1", "-c", "notte"}, true},
+		{[]string{"fish", "-C", "set x 1", "--command", "notte"}, true},
+		{[]string{"fish", "--command=notte"}, true},
+		{[]string{"nu", "--config", "c.nu", "-c", "notte"}, true},
+		{[]string{"nu", "--commands", "notte"}, true},
+		{[]string{"tcsh", "-f", "-c", "notte"}, true},
+		{[]string{"pwsh", "-NoProfile", "-Command", "notte"}, true},
+		{[]string{"pwsh", "-ExecutionPolicy", "Bypass", "-c", "notte"}, true},
+		{[]string{"pwsh", "-NonInteractive", "-EncodedCommand", "bgBvAHQAdABlAA=="}, true},
+		// Scripts and interactive shells.
 		{[]string{"bash", "script.sh", "-c"}, false}, // -c is the script's
 		{[]string{"bash", "-o", "c", "script.sh"}, false},
 		{[]string{"bash", "-e", "script.sh"}, false},
+		{[]string{"bash", "--rcfile", "-c", "script.sh"}, false}, // "-c" is the rc file
 		{[]string{"bash", "--", "-c"}, false},
+		{[]string{"bash", ""}, false},
 		{[]string{"-zsh"}, false},
 		{[]string{"zsh", "-i"}, false},
-		{[]string{"bash", ""}, false},
+		{[]string{"zsh", "-l", "-o", "nomatch"}, false},
+		{[]string{"fish", "-C", "-c", "script.fish"}, false}, // "-c" is the init command
+		{[]string{"fish", "script.fish"}, false},
+		{[]string{"nu", "-e", "-c", "script.nu"}, false}, // "-c" is the command to execute first
+		{[]string{"pwsh", "-NoProfile", "-NonInteractive", "-File", "script.ps1", "-c"}, false},
+		{[]string{"pwsh", "-ExecutionPolicy", "-c", "script.ps1"}, false},
+		{[]string{"pwsh", "script.ps1"}, false},
+		{[]string{"pwsh"}, false},
 	} {
-		if got := runsCommandString(tc.args); got != tc.want {
-			t.Errorf("runsCommandString(%q) = %v, want %v", tc.args, got, tc.want)
+		info := processInfo{name: tc.args[0], args: tc.args}
+		if got := isRelay(info); got != tc.want {
+			t.Errorf("isRelay(%q) = %v, want %v", tc.args, got, tc.want)
+		}
+	}
+	// Wrappers always pass the command on, other programs never do, and a
+	// shell whose arguments cannot be read is taken for an agent's.
+	for name, want := range map[string]bool{"env": true, "/usr/bin/timeout": true, "python3": false, "node": false, "bash": true} {
+		if got := isRelay(processInfo{name: name}); got != want {
+			t.Errorf("isRelay(%q without arguments) = %v, want %v", name, got, want)
 		}
 	}
 }

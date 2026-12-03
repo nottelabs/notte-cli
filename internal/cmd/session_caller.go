@@ -32,12 +32,38 @@ const callerStateMaxAge = 7 * 24 * time.Hour
 // maxCallerDepth bounds the walk up the process tree.
 const maxCallerDepth = 32
 
+// shellSyntax is what the option parser needs to know about a shell's
+// command line: which options take a value, and which run a command string.
+type shellSyntax struct {
+	shortValues  string          // single-letter options that take a value
+	longValues   map[string]bool // long options that take a value
+	longCommands map[string]bool // long options that run a command string
+}
+
+var (
+	posixSyntax = shellSyntax{
+		shortValues: "oO", // set -o / shopt -O
+		longValues:  map[string]bool{"--rcfile": true, "--init-file": true, "--emulate": true},
+	}
+	fishSyntax = shellSyntax{
+		shortValues:  "Cdofp",
+		longValues:   map[string]bool{"--init-command": true, "--debug": true, "--debug-output": true, "--features": true, "--profile": true, "--profile-startup": true},
+		longCommands: map[string]bool{"--command": true},
+	}
+	nuSyntax = shellSyntax{
+		shortValues:  "Iem",
+		longValues:   map[string]bool{"--config": true, "--env-config": true, "--plugin-config": true, "--include-path": true, "--log-level": true, "--log-target": true, "--execute": true, "--table-mode": true, "--plugins": true, "--error-style": true, "--experimental-options": true},
+		longCommands: map[string]bool{"--commands": true},
+	}
+	cshSyntax = shellSyntax{}
+)
+
 // shells run a command given with -c, a script or an interactive session.
 // Only the first passes a command on without identifying a caller.
-var shells = map[string]bool{
-	"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true,
-	"ksh": true, "mksh": true, "tcsh": true, "csh": true, "nu": true,
-	"pwsh": true,
+var shells = map[string]*shellSyntax{
+	"sh": &posixSyntax, "bash": &posixSyntax, "zsh": &posixSyntax, "dash": &posixSyntax,
+	"ksh": &posixSyntax, "mksh": &posixSyntax, "fish": &fishSyntax, "nu": &nuSyntax,
+	"tcsh": &cshSyntax, "csh": &cshSyntax, "pwsh": nil, // pwsh has its own parameters
 }
 
 // wrappers only run the command they are given, so they never identify a
@@ -57,35 +83,92 @@ type processInfo struct {
 }
 
 // isRelay reports whether a process only passes a command on: a wrapper, or
-// a shell running a command given with -c. A shell whose arguments cannot be
-// read counts as one too, as the safer guess for an agent's shells.
+// a shell running a command string. A shell whose arguments cannot be read
+// counts as one too, as the safer guess for an agent's shells.
 func isRelay(info processInfo) bool {
 	name := processName(info.name)
 	if wrappers[name] {
 		return true
 	}
-	if !shells[name] {
+	syntax, isShell := shells[name]
+	if !isShell {
 		return false
 	}
-	return info.args == nil || runsCommandString(info.args)
+	if info.args == nil {
+		return true
+	}
+	if syntax == nil {
+		return pwshRunsCommand(info.args)
+	}
+	return syntax.runsCommand(info.args)
 }
 
-// runsCommandString reports whether shell arguments (argv, program first)
-// hold the -c option, alone or among other single-letter options as in
-// "bash -lc". Options end at "--" or the first operand, a script or the
-// command string itself.
-func runsCommandString(args []string) bool {
+// runsCommand reports whether shell arguments (argv, program first) run a
+// command string: -c among the options, alone or clustered as in "bash -lc",
+// or a long option such as fish's --command. Options that take a value skip
+// it, so it is not read as the script. Options end at "--" or the first
+// operand, a script or the command string itself.
+func (s *shellSyntax) runsCommand(args []string) bool {
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
-		switch {
-		case arg == "" || arg == "--" || arg == "-" || arg == "+" || (arg[0] != '-' && arg[0] != '+'):
+		if arg == "" || arg == "--" || arg == "-" || arg == "+" || (arg[0] != '-' && arg[0] != '+') {
 			return false
-		case strings.HasPrefix(arg, "--"):
-			continue // long option, such as --login or --norc
-		case arg == "-o" || arg == "+o" || arg == "-O" || arg == "+O":
-			i++ // takes the next argument as its value
-		case arg[0] == '-' && strings.ContainsRune(arg[1:], 'c'):
+		}
+		if strings.HasPrefix(arg, "--") {
+			name, _, inline := strings.Cut(arg, "=")
+			if s.longCommands[name] {
+				return true
+			}
+			if s.longValues[name] && !inline {
+				i++
+			}
+			continue
+		}
+		// A cluster of single-letter options, such as "-eo" or "+O".
+		for j := 1; j < len(arg); j++ {
+			if arg[0] == '-' && arg[j] == 'c' {
+				return true
+			}
+			if strings.IndexByte(s.shortValues, arg[j]) >= 0 {
+				if j == len(arg)-1 {
+					i++ // the value is the next argument
+				}
+				break // or the rest of this one
+			}
+		}
+	}
+	return false
+}
+
+// PowerShell parameters are case-insensitive and may be abbreviated; these
+// are the documented names and aliases.
+var (
+	pwshCommands = map[string]bool{"c": true, "command": true, "commandwithargs": true, "cwa": true, "e": true, "ec": true, "encodedcommand": true}
+	pwshFiles    = map[string]bool{"f": true, "file": true}
+	pwshValues   = map[string]bool{
+		"ex": true, "ep": true, "executionpolicy": true, "wd": true, "workingdirectory": true,
+		"o": true, "of": true, "outputformat": true, "inp": true, "if": true, "inputformat": true,
+		"config": true, "configurationname": true, "configurationfile": true, "settingsfile": true,
+		"w": true, "windowstyle": true, "custompipename": true, "ea": true, "encodedarguments": true,
+	}
+)
+
+// pwshRunsCommand is runsCommand for PowerShell, where a script comes with
+// -File or as the first operand.
+func pwshRunsCommand(args []string) bool {
+	for i := 1; i < len(args); i++ {
+		arg := args[i]
+		if !strings.HasPrefix(arg, "-") || arg == "-" {
+			return false
+		}
+		name, _, inline := strings.Cut(strings.ToLower(strings.TrimLeft(arg, "-")), ":")
+		switch {
+		case pwshCommands[name]:
 			return true
+		case pwshFiles[name]:
+			return false
+		case pwshValues[name] && !inline:
+			i++
 		}
 	}
 	return false
