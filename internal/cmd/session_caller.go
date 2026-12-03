@@ -33,18 +33,34 @@ const callerStateMaxAge = 7 * 24 * time.Hour
 const maxCallerDepth = 32
 
 // shellSyntax is what the option parser needs to know about a shell's
-// command line: which options take a value, and which run a command string.
+// command line: which options take a value, how a cluster of single-letter
+// options passes values, and which options run a command string.
 type shellSyntax struct {
-	shortValues  string          // single-letter options that take a value
-	longValues   map[string]bool // long options that take a value
-	longCommands map[string]bool // long options that run a command string
+	shortValues string // single-letter options that take a value
+	// valuesFromNext: every letter of a cluster is an option, and each one
+	// that takes a value takes the next argument, in order ("bash -oc
+	// pipefail 'cmd'"). Otherwise the rest of the cluster is the value, or
+	// the next argument when nothing is left ("zsh -opipefail -c 'cmd'").
+	valuesFromNext bool
+	plus           bool // "+" also starts a cluster ("+o pipefail")
+	plusCommand    bool // "+c" runs a command string too
+	longValues     map[string]bool
+	longCommands   map[string]bool
 }
 
 var (
-	posixSyntax = shellSyntax{
-		shortValues: "oO", // set -o / shopt -O
-		longValues:  map[string]bool{"--rcfile": true, "--init-file": true, "--emulate": true},
+	// bash, and sh and dash, which parse clusters the same way.
+	bashSyntax = shellSyntax{
+		shortValues:    "oO", // set -o and shopt -O
+		valuesFromNext: true, plus: true, plusCommand: true,
+		longValues: map[string]bool{"--rcfile": true, "--init-file": true},
 	}
+	zshSyntax = shellSyntax{
+		shortValues: "o", plus: true, plusCommand: true,
+		longValues: map[string]bool{"--emulate": true},
+	}
+	kshSyntax  = shellSyntax{shortValues: "oT", plus: true, plusCommand: true}
+	mkshSyntax = shellSyntax{shortValues: "oT", plus: true}
 	fishSyntax = shellSyntax{
 		shortValues:  "Cdofp",
 		longValues:   map[string]bool{"--init-command": true, "--debug": true, "--debug-output": true, "--features": true, "--profile": true, "--profile-startup": true},
@@ -61,8 +77,8 @@ var (
 // shells run a command given with -c, a script or an interactive session.
 // Only the first passes a command on without identifying a caller.
 var shells = map[string]*shellSyntax{
-	"sh": &posixSyntax, "bash": &posixSyntax, "zsh": &posixSyntax, "dash": &posixSyntax,
-	"ksh": &posixSyntax, "mksh": &posixSyntax, "fish": &fishSyntax, "nu": &nuSyntax,
+	"sh": &bashSyntax, "bash": &bashSyntax, "dash": &bashSyntax, "zsh": &zshSyntax,
+	"ksh": &kshSyntax, "mksh": &mkshSyntax, "fish": &fishSyntax, "nu": &nuSyntax,
 	"tcsh": &cshSyntax, "csh": &cshSyntax, "pwsh": nil, // pwsh has its own parameters
 }
 
@@ -104,14 +120,17 @@ func isRelay(info processInfo) bool {
 }
 
 // runsCommand reports whether shell arguments (argv, program first) run a
-// command string: -c among the options, alone or clustered as in "bash -lc",
-// or a long option such as fish's --command. Options that take a value skip
-// it, so it is not read as the script. Options end at "--" or the first
-// operand, a script or the command string itself.
+// command string: -c among the options, alone or in a cluster as in "bash
+// -lc", or a long option such as fish's --command. Option values are skipped,
+// so a value is never read as the script or as -c. Options end at "--" or the
+// first operand, a script or the command string itself.
 func (s *shellSyntax) runsCommand(args []string) bool {
 	for i := 1; i < len(args); i++ {
 		arg := args[i]
-		if arg == "" || arg == "--" || arg == "-" || arg == "+" || (arg[0] != '-' && arg[0] != '+') {
+		if arg == "" || arg == "--" || arg == "-" || arg == "+" {
+			return false
+		}
+		if arg[0] != '-' && (arg[0] != '+' || !s.plus) {
 			return false
 		}
 		if strings.HasPrefix(arg, "--") {
@@ -124,34 +143,79 @@ func (s *shellSyntax) runsCommand(args []string) bool {
 			}
 			continue
 		}
-		// A cluster of single-letter options, such as "-eo" or "+O".
-		for j := 1; j < len(arg); j++ {
-			if arg[0] == '-' && arg[j] == 'c' {
-				return true
-			}
-			if strings.IndexByte(s.shortValues, arg[j]) >= 0 {
-				if j == len(arg)-1 {
-					i++ // the value is the next argument
-				}
-				break // or the rest of this one
-			}
+		command, values := s.readCluster(arg)
+		if command {
+			return true
 		}
+		i += values
 	}
 	return false
 }
 
-// PowerShell parameters are case-insensitive and may be abbreviated; these
-// are the documented names and aliases.
+// readCluster reads one cluster of single-letter options, such as "-eo" or
+// "+O". It reports whether the cluster runs a command string and how many of
+// the following arguments are its options' values.
+func (s *shellSyntax) readCluster(arg string) (command bool, values int) {
+	for j := 1; j < len(arg); j++ {
+		if arg[j] == 'c' && (arg[0] == '-' || s.plusCommand) {
+			return true, 0
+		}
+		if strings.IndexByte(s.shortValues, arg[j]) < 0 {
+			continue
+		}
+		if s.valuesFromNext {
+			values++
+			continue
+		}
+		if j == len(arg)-1 {
+			return false, 1 // the value is the next argument
+		}
+		return false, 0 // the rest of the cluster is the value
+	}
+	return false, values
+}
+
+// pwshParameter is a PowerShell parameter: its full name and the shortest
+// abbreviation accepted for it. Any prefix of the name at least that long
+// selects it, case-insensitively, as "-enc" does -EncodedCommand.
+type pwshParameter struct{ name, shortest string }
+
 var (
-	pwshCommands = map[string]bool{"c": true, "command": true, "commandwithargs": true, "cwa": true, "e": true, "ec": true, "encodedcommand": true}
-	pwshFiles    = map[string]bool{"f": true, "file": true}
-	pwshValues   = map[string]bool{
-		"ex": true, "ep": true, "executionpolicy": true, "wd": true, "workingdirectory": true,
-		"o": true, "of": true, "outputformat": true, "inp": true, "if": true, "inputformat": true,
-		"config": true, "configurationname": true, "configurationfile": true, "settingsfile": true,
-		"w": true, "windowstyle": true, "custompipename": true, "ea": true, "encodedarguments": true,
+	pwshCommands = []pwshParameter{
+		{"command", "c"},
+		{"commandwithargs", "commandwithargs"},
+		{"cwa", "cwa"},
+		{"encodedcommand", "e"},
+		{"ec", "ec"},
+	}
+	pwshFile   = []pwshParameter{{"file", "f"}}
+	pwshValues = []pwshParameter{
+		{"executionpolicy", "ex"},
+		{"ep", "ep"},
+		{"workingdirectory", "wo"},
+		{"wd", "wd"},
+		{"outputformat", "o"},
+		{"of", "of"},
+		{"inputformat", "in"},
+		{"if", "if"},
+		{"configurationname", "config"},
+		{"configurationfile", "configurationfile"},
+		{"settingsfile", "settings"},
+		{"windowstyle", "w"},
+		{"custompipename", "custompipename"},
+		{"encodedarguments", "encodeda"},
+		{"ea", "ea"},
 	}
 )
+
+func pwshMatches(key string, parameters []pwshParameter) bool {
+	for _, p := range parameters {
+		if strings.HasPrefix(p.name, key) && strings.HasPrefix(key, p.shortest) {
+			return true
+		}
+	}
+	return false
+}
 
 // pwshRunsCommand is runsCommand for PowerShell, where a script comes with
 // -File or as the first operand.
@@ -161,13 +225,13 @@ func pwshRunsCommand(args []string) bool {
 		if !strings.HasPrefix(arg, "-") || arg == "-" {
 			return false
 		}
-		name, _, inline := strings.Cut(strings.ToLower(strings.TrimLeft(arg, "-")), ":")
+		key := strings.ToLower(strings.TrimLeft(arg, "-"))
 		switch {
-		case pwshCommands[name]:
+		case pwshMatches(key, pwshCommands):
 			return true
-		case pwshFiles[name]:
+		case pwshMatches(key, pwshFile):
 			return false
-		case pwshValues[name] && !inline:
+		case pwshMatches(key, pwshValues):
 			i++
 		}
 	}

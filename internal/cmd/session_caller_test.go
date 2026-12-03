@@ -113,7 +113,44 @@ func TestIsRelay_ShellArguments(t *testing.T) {
 		{[]string{"pwsh", "-NoProfile", "-Command", "notte"}, true},
 		{[]string{"pwsh", "-ExecutionPolicy", "Bypass", "-c", "notte"}, true},
 		{[]string{"pwsh", "-NonInteractive", "-EncodedCommand", "bgBvAHQAdABlAA=="}, true},
+		{[]string{"pwsh", "-nop", "-noni", "-com", "notte"}, true},
+		{[]string{"pwsh", "-enc", "bgBvAHQAdABlAA=="}, true},
+		{[]string{"pwsh", "-exec", "Bypass", "-ou", "Text", "-wo", "/tmp", "-c", "notte"}, true},
+		{[]string{"pwsh", "-cwa", "notte"}, true},
+		// bash, sh and dash: every letter of a cluster is an option, and each
+		// one that takes a value takes the next argument in turn.
+		{[]string{"bash", "-oc", "pipefail", "notte"}, true},
+		{[]string{"bash", "-co", "pipefail", "notte"}, true},
+		{[]string{"bash", "-Oc", "extglob", "notte"}, true},
+		{[]string{"bash", "-ocO", "pipefail", "extglob", "notte"}, true},
+		{[]string{"bash", "-ooc", "pipefail", "errexit", "notte"}, true},
+		{[]string{"bash", "-oo", "pipefail", "errexit", "-c", "notte"}, true},
+		{[]string{"bash", "--rcfile", "/dev/null", "-oc", "pipefail", "notte"}, true},
+		{[]string{"bash", "+oc", "pipefail", "notte"}, true},
+		{[]string{"bash", "+c", "notte"}, true},
+		{[]string{"sh", "-eoc", "errexit", "notte"}, true},
+		{[]string{"dash", "-oc", "errexit", "notte"}, true},
+		{[]string{"dash", "-co", "errexit", "notte"}, true},
+		// zsh, ksh and mksh: the rest of a cluster is the value, or the next
+		// argument when nothing is left.
+		{[]string{"zsh", "-co", "errexit", "notte"}, true},
+		{[]string{"zsh", "-opipefail", "-c", "notte"}, true},
+		{[]string{"zsh", "-Oc", "notte"}, true}, // -O takes no value in zsh
+		{[]string{"zsh", "+c", "notte"}, true},
+		{[]string{"ksh", "-co", "errexit", "notte"}, true},
+		{[]string{"ksh", "-oerrexit", "-c", "notte"}, true},
+		{[]string{"ksh", "+c", "notte"}, true},
+		{[]string{"mksh", "-co", "errexit", "notte"}, true},
+		{[]string{"mksh", "-oerrexit", "-c", "notte"}, true},
 		// Scripts and interactive shells.
+		{[]string{"zsh", "-oc", "errexit", "script.sh"}, false}, // sets an option named "c"
+		{[]string{"zsh", "+oc", "errexit", "script.sh"}, false},
+		{[]string{"ksh", "-oc", "errexit", "script.sh"}, false},
+		{[]string{"mksh", "-oc", "errexit", "script.sh"}, false},
+		{[]string{"mksh", "+c", "script.sh"}, false}, // only -c runs a command in mksh
+		{[]string{"tcsh", "+c", "script.sh"}, false}, // "+c" is the script
+		{[]string{"bash", "-oo", "c", "errexit", "script.sh"}, false},
+		{[]string{"bash", "-e", "-o", "errexit", "script.sh"}, false},
 		{[]string{"bash", "script.sh", "-c"}, false}, // -c is the script's
 		{[]string{"bash", "-o", "c", "script.sh"}, false},
 		{[]string{"bash", "-e", "script.sh"}, false},
@@ -129,6 +166,8 @@ func TestIsRelay_ShellArguments(t *testing.T) {
 		{[]string{"pwsh", "-NoProfile", "-NonInteractive", "-File", "script.ps1", "-c"}, false},
 		{[]string{"pwsh", "-ExecutionPolicy", "-c", "script.ps1"}, false},
 		{[]string{"pwsh", "script.ps1"}, false},
+		{[]string{"pwsh", "-nop", "-fi", "script.ps1", "-c"}, false},
+		{[]string{"pwsh", "-exec", "-c", "script.ps1"}, false}, // "-c" is the policy
 		{[]string{"pwsh"}, false},
 	} {
 		info := processInfo{name: tc.args[0], args: tc.args}
