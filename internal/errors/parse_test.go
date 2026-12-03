@@ -129,6 +129,31 @@ func TestParseAPIError_429RateLimitUsesRetryAfter(t *testing.T) {
 	}
 }
 
+// "Retry-After: 0" means retry now, not the one-minute default.
+func TestParseAPIError_429RateLimitZeroRetryAfter(t *testing.T) {
+	resp := &http.Response{
+		StatusCode: 429,
+		Header: http.Header{
+			"X-Error-Class": []string{"NotteApiRateLimitExceededError"},
+			"Retry-After":   []string{"0"},
+		},
+	}
+
+	err := ParseAPIError(resp, []byte(`{"detail": "Rate limit exceeded"}`))
+
+	rateLimitErr, ok := err.(*RateLimitError)
+	if !ok {
+		t.Fatalf("expected *RateLimitError, got %T", err)
+	}
+	if rateLimitErr.RetryAfter != 0 {
+		t.Errorf("RetryAfter = %v, want 0", rateLimitErr.RetryAfter)
+	}
+	want := "rate limit exceeded: Rate limit exceeded"
+	if got := err.Error(); got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
 func TestParseAPIError_429PlanLimit(t *testing.T) {
 	msg := "Max active vaults limit exceeded (limit: 1, current: 1). Please close some vaults or upgrade your plan."
 	resp := &http.Response{

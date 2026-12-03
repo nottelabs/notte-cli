@@ -177,10 +177,14 @@ const (
 func parseTooManyRequests(resp *http.Response, body []byte) error {
 	message := SanitizeMessage(rawErrorMessage(body))
 
+	// hasRetryAfter tells "Retry-After: 0" apart from a missing or unreadable
+	// header: only the latter gets the default wait below.
 	var retryAfter time.Duration
+	hasRetryAfter := false
 	if header := resp.Header.Get("Retry-After"); header != "" {
 		if seconds, err := strconv.Atoi(header); err == nil && seconds >= 0 {
 			retryAfter = time.Duration(seconds) * time.Second
+			hasRetryAfter = true
 		}
 	}
 
@@ -191,7 +195,7 @@ func parseTooManyRequests(resp *http.Response, body []byte) error {
 		return &RateLimitError{RetryAfter: retryAfter, Message: message, Capacity: true}
 	}
 
-	if retryAfter == 0 {
+	if !hasRetryAfter {
 		retryAfter = 60 * time.Second // Default for a rate limit without Retry-After
 	}
 	return &RateLimitError{RetryAfter: retryAfter, Message: message}
