@@ -14,3 +14,13 @@ func TestParseProcStat(t *testing.T) {
 		t.Error("a truncated line should not parse")
 	}
 }
+
+func TestParseCmdline(t *testing.T) {
+	got := parseCmdline([]byte("bash\x00-c\x00notte page goto x\x00"))
+	if len(got) != 3 || got[0] != "bash" || got[1] != "-c" || got[2] != "notte page goto x" {
+		t.Fatalf("parseCmdline = %q", got)
+	}
+	if got := parseCmdline(nil); got != nil {
+		t.Errorf("empty cmdline = %q, want nil", got)
+	}
+}

@@ -15,31 +15,90 @@ import (
 	"github.com/nottelabs/notte-cli/internal/testutil"
 )
 
-func TestFindCaller(t *testing.T) {
-	table := map[int]processInfo{
-		500: {parent: 400, name: "zsh", start: "5"},
-		400: {parent: 300, name: "/usr/bin/env", start: "4"},
-		300: {parent: 200, name: "-bash", start: "3"},
-		200: {parent: 1, name: "claude", start: "2"},
-		60:  {parent: 1, name: "sh", start: "6"},
-		70:  {parent: 71, name: "zsh", start: "7"},
-	}
-	lookup := func(pid int) (processInfo, bool) {
+func lookupIn(table map[int]processInfo) func(int) (processInfo, bool) {
+	return func(pid int) (processInfo, bool) {
 		info, ok := table[pid]
 		return info, ok
+	}
+}
+
+func TestFindCaller(t *testing.T) {
+	table := map[int]processInfo{
+		// An agent runs each command in a new login shell, through env.
+		500: {parent: 400, name: "zsh", start: "5", args: []string{"/bin/zsh", "-c", "notte page goto x"}},
+		400: {parent: 300, name: "/usr/bin/env", start: "4", args: []string{"env", "FOO=1", "bash", "-lc", "zsh -c ..."}},
+		300: {parent: 200, name: "bash", start: "3", args: []string{"bash", "--norc", "-o", "pipefail", "-lc", "env ..."}},
+		200: {parent: 1, name: "claude", start: "2", args: []string{"claude"}},
+		// Only shells running commands up to the first process.
+		60: {parent: 1, name: "sh", start: "6", args: []string{"sh", "-c", "notte"}},
+		// The tree cannot be read further.
+		70: {parent: 71, name: "zsh", start: "7", args: []string{"zsh", "-c", "notte"}},
+		// Arguments that cannot be read: the shell is skipped as before.
+		80: {parent: 200, name: "bash", start: "8"},
 	}
 	for _, tc := range []struct {
 		pid  int
 		want string
 	}{
-		{500, "200-2"}, // shells, wrappers and login shells are skipped
-		{200, "200-2"}, // started by the caller itself
-		{60, ""},       // only shells up to the first process
-		{70, ""},       // the tree cannot be read further
+		{500, "200-2"},
+		{200, "200-2"},
+		{60, ""},
+		{70, ""},
+		{80, "200-2"},
 		{1, ""},
 	} {
-		if got := findCaller(tc.pid, lookup); got != tc.want {
+		if got := findCaller(tc.pid, lookupIn(table)); got != tc.want {
 			t.Errorf("findCaller(%d) = %q, want %q", tc.pid, got, tc.want)
+		}
+	}
+}
+
+// Two scripts started by one program, and two terminal tabs whose shells one
+// terminal starts, are separate callers. Commands they run through "sh -c"
+// still belong to them.
+func TestFindCaller_ShellCallersUnderOneParent(t *testing.T) {
+	table := map[int]processInfo{
+		100: {parent: 1, name: "Terminal", start: "1", args: []string{"Terminal"}},
+		// Two tabs: interactive login shells under the same terminal.
+		110: {parent: 100, name: "zsh", start: "11", args: []string{"-zsh"}},
+		120: {parent: 100, name: "zsh", start: "12", args: []string{"-zsh"}},
+		// Two scripts started from the first tab.
+		130: {parent: 110, name: "bash", start: "13", args: []string{"bash", "./first.sh"}},
+		140: {parent: 110, name: "bash", start: "14", args: []string{"/bin/bash", "-e", "./second.sh"}},
+		// The second script runs notte through sh -c.
+		150: {parent: 140, name: "sh", start: "15", args: []string{"sh", "-c", "notte page goto x"}},
+	}
+	lookup := lookupIn(table)
+	tab1, tab2 := findCaller(110, lookup), findCaller(120, lookup)
+	script1, script2 := findCaller(130, lookup), findCaller(150, lookup)
+	if tab1 != "110-11" || tab2 != "120-12" {
+		t.Errorf("terminal tabs resolve to %q and %q, want their own shells", tab1, tab2)
+	}
+	if script1 != "130-13" || script2 != "140-14" {
+		t.Errorf("scripts resolve to %q and %q, want their own interpreters", script1, script2)
+	}
+}
+
+func TestRunsCommandString(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"sh", "-c", "notte"}, true},
+		{[]string{"bash", "-lc", "notte"}, true},
+		{[]string{"zsh", "-c", "-l", "notte"}, true},
+		{[]string{"bash", "--login", "-c", "notte"}, true},
+		{[]string{"bash", "-o", "pipefail", "-c", "notte"}, true},
+		{[]string{"bash", "script.sh", "-c"}, false}, // -c is the script's
+		{[]string{"bash", "-o", "c", "script.sh"}, false},
+		{[]string{"bash", "-e", "script.sh"}, false},
+		{[]string{"bash", "--", "-c"}, false},
+		{[]string{"-zsh"}, false},
+		{[]string{"zsh", "-i"}, false},
+		{[]string{"bash", ""}, false},
+	} {
+		if got := runsCommandString(tc.args); got != tc.want {
+			t.Errorf("runsCommandString(%q) = %v, want %v", tc.args, got, tc.want)
 		}
 	}
 }
@@ -54,6 +113,14 @@ func TestLookupProcess_ThisProcess(t *testing.T) {
 	}
 	if info.parent != os.Getppid() || info.name == "" || info.start == "" {
 		t.Fatalf("unexpected process info %+v (parent should be %d)", info, os.Getppid())
+	}
+	if len(info.args) != len(os.Args) {
+		t.Fatalf("read arguments %q, want %q", info.args, os.Args)
+	}
+	for i := range os.Args {
+		if info.args[i] != os.Args[i] {
+			t.Fatalf("read arguments %q, want %q", info.args, os.Args)
+		}
 	}
 	if first, second := callerKey(), callerKey(); first == "" || first != second {
 		t.Fatalf("caller key should be set and stable, got %q then %q", first, second)

@@ -14,7 +14,22 @@ func lookupProcess(pid int) (processInfo, bool) {
 	if err != nil {
 		return processInfo{}, false
 	}
-	return parseProcStat(string(data))
+	info, ok := parseProcStat(string(data))
+	if ok {
+		if cmdline, err := os.ReadFile("/proc/" + strconv.Itoa(pid) + "/cmdline"); err == nil {
+			info.args = parseCmdline(cmdline)
+		}
+	}
+	return info, ok
+}
+
+// parseCmdline splits /proc/<pid>/cmdline, arguments ending in NUL. It returns
+// nil when there are none, as for a kernel thread or a process that exited.
+func parseCmdline(data []byte) []string {
+	if len(data) == 0 {
+		return nil
+	}
+	return strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
 }
 
 // parseProcStat reads the parent, name and start time from a stat line. The
