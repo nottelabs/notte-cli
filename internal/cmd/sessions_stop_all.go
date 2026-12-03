@@ -86,14 +86,9 @@ func stopAllSessions(parent context.Context, in io.Reader, prompt io.Writer) err
 			stopped = append(stopped, id)
 		}
 	}
-	// The pinned session is gone if it was one of them.
-	pinned := GetCurrentSessionID()
+	// Forget the stopped sessions wherever they are the current one.
 	for _, id := range stopped {
-		if id == pinned {
-			_ = clearCurrentSession()
-			_ = clearCurrentViewerURL()
-			_ = clearCurrentSessionExpiry()
-		}
+		forgetSession(id)
 	}
 
 	message := fmt.Sprintf("Stopped %d sessions", len(stopped))

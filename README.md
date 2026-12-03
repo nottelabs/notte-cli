@@ -148,6 +148,8 @@ notte sessions code                   # Get Python script for session steps
 
 **Note:** When you start a session, it automatically becomes the "current" session. All subsequent commands use this session by default. Use `--session-id <session-id>` only when you need to manage multiple sessions simultaneously or reference a specific session.
 
+The current session belongs to the program running the CLI: a terminal, a script or a coding agent. When several of them use the CLI on one machine, even with the same API key, each keeps the session it started or pinned with `notte sessions pin` until it stops it or picks another; a session another program starts or stops does not change it. A program that has not started or pinned a session yet uses the last one started or pinned on the machine. After it stops its own session, it has none until it starts or pins another. `--session-id` and `NOTTE_SESSION_ID` still take precedence.
+
 #### Session Start Options
 
 ```bash
