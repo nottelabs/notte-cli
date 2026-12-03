@@ -2,6 +2,7 @@ package errors
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -65,7 +66,21 @@ func TestRateLimitError_Error(t *testing.T) {
 			name:       "with message",
 			retryAfter: 60 * time.Second,
 			message:    "Max active sessions limit exceeded",
-			want:       "rate limit exceeded: Max active sessions limit exceeded (retry after 1 minutes)",
+			want:       "rate limit exceeded: Max active sessions limit exceeded (retry after 1 minute)",
+		},
+		{
+			name:       "one second",
+			retryAfter: time.Second,
+			want:       "rate limit exceeded: too many requests (retry after 1 second)",
+		},
+		{
+			name:       "several minutes",
+			retryAfter: 2 * time.Minute,
+			want:       "rate limit exceeded: too many requests (retry after 2 minutes)",
+		},
+		{
+			name: "no retry time",
+			want: "rate limit exceeded: too many requests",
 		},
 		{
 			name:       "under 60 seconds",
@@ -87,6 +102,36 @@ func TestRateLimitError_Error(t *testing.T) {
 				t.Errorf("got %q, want %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestRateLimitError_Capacity(t *testing.T) {
+	for _, tc := range []struct {
+		err  *RateLimitError
+		want string
+	}{
+		{
+			&RateLimitError{Capacity: true, RetryAfter: time.Second, Message: "Workspace is busy. Wait for active work to finish."},
+			"Workspace is busy. Wait for active work to finish. (retry after 1 second)",
+		},
+		{
+			&RateLimitError{Capacity: true},
+			"workspace is at capacity, wait for active work to finish",
+		},
+	} {
+		if got := tc.err.Error(); got != tc.want {
+			t.Errorf("got %q, want %q", got, tc.want)
+		}
+	}
+}
+
+func TestPlanLimitError_Error(t *testing.T) {
+	msg := "Max active vaults limit exceeded (limit: 1, current: 1). Please close some vaults or upgrade your plan."
+	if got := (&PlanLimitError{Message: msg}).Error(); got != msg {
+		t.Errorf("got %q, want the API message %q", got, msg)
+	}
+	if got := (&PlanLimitError{}).Error(); got == "" || strings.Contains(got, "retry") {
+		t.Errorf("empty message: got %q", got)
 	}
 }
 
@@ -123,6 +168,8 @@ func TestIsRetryable(t *testing.T) {
 		retryable bool
 	}{
 		{"rate limit", &RateLimitError{RetryAfter: time.Second}, true},
+		{"workspace capacity", &RateLimitError{RetryAfter: time.Second, Capacity: true}, true},
+		{"plan limit", &PlanLimitError{StatusCode: 429}, false},
 		{"api 500", &APIError{StatusCode: 500}, true},
 		{"api 502", &APIError{StatusCode: 502}, true},
 		{"api 503", &APIError{StatusCode: 503}, true},

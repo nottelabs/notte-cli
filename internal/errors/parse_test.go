@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseAPIError_400(t *testing.T) {
@@ -80,6 +81,128 @@ func TestParseAPIError_429(t *testing.T) {
 
 	if rateLimitErr.RetryAfter.Seconds() != 30 {
 		t.Errorf("RetryAfter = %v, want 30s", rateLimitErr.RetryAfter)
+	}
+}
+
+func TestParseAPIError_429RateLimitDefaultsToOneMinute(t *testing.T) {
+	resp := &http.Response{
+		StatusCode: 429,
+		Header:     http.Header{"X-Error-Class": []string{"NotteApiRateLimitExceededError"}},
+	}
+
+	err := ParseAPIError(resp, []byte(`{"detail": "Rate limit exceeded"}`))
+
+	rateLimitErr, ok := err.(*RateLimitError)
+	if !ok {
+		t.Fatalf("expected *RateLimitError, got %T", err)
+	}
+	if rateLimitErr.RetryAfter != time.Minute {
+		t.Errorf("RetryAfter = %v, want 1m", rateLimitErr.RetryAfter)
+	}
+	want := "rate limit exceeded: Rate limit exceeded (retry after 1 minute)"
+	if got := err.Error(); got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+func TestParseAPIError_429RateLimitUsesRetryAfter(t *testing.T) {
+	resp := &http.Response{
+		StatusCode: 429,
+		Header: http.Header{
+			"X-Error-Class": []string{"NotteApiRateLimitExceededError"},
+			"Retry-After":   []string{"1"},
+		},
+	}
+
+	err := ParseAPIError(resp, []byte(`{"detail": "Rate limit exceeded"}`))
+
+	rateLimitErr, ok := err.(*RateLimitError)
+	if !ok {
+		t.Fatalf("expected *RateLimitError, got %T", err)
+	}
+	if rateLimitErr.RetryAfter != time.Second {
+		t.Errorf("RetryAfter = %v, want 1s", rateLimitErr.RetryAfter)
+	}
+	want := "rate limit exceeded: Rate limit exceeded (retry after 1 second)"
+	if got := err.Error(); got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+// "Retry-After: 0" means retry now, not the one-minute default.
+func TestParseAPIError_429RateLimitZeroRetryAfter(t *testing.T) {
+	resp := &http.Response{
+		StatusCode: 429,
+		Header: http.Header{
+			"X-Error-Class": []string{"NotteApiRateLimitExceededError"},
+			"Retry-After":   []string{"0"},
+		},
+	}
+
+	err := ParseAPIError(resp, []byte(`{"detail": "Rate limit exceeded"}`))
+
+	rateLimitErr, ok := err.(*RateLimitError)
+	if !ok {
+		t.Fatalf("expected *RateLimitError, got %T", err)
+	}
+	if rateLimitErr.RetryAfter != 0 {
+		t.Errorf("RetryAfter = %v, want 0", rateLimitErr.RetryAfter)
+	}
+	want := "rate limit exceeded: Rate limit exceeded"
+	if got := err.Error(); got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
+func TestParseAPIError_429PlanLimit(t *testing.T) {
+	msg := "Max active vaults limit exceeded (limit: 1, current: 1). Please close some vaults or upgrade your plan."
+	resp := &http.Response{
+		StatusCode: 429,
+		Header:     http.Header{"X-Error-Class": []string{"NotteApiMaxActiveResourcesError"}},
+	}
+
+	err := ParseAPIError(resp, []byte(`{"detail": "`+msg+`"}`))
+
+	planErr, ok := err.(*PlanLimitError)
+	if !ok {
+		t.Fatalf("expected *PlanLimitError, got %T", err)
+	}
+	if planErr.StatusCode != 429 {
+		t.Errorf("StatusCode = %d, want 429", planErr.StatusCode)
+	}
+	if got := err.Error(); got != msg {
+		t.Errorf("Error() = %q, want the API message as is %q", got, msg)
+	}
+	if IsRetryable(err) {
+		t.Error("a plan limit must not be retryable")
+	}
+}
+
+func TestParseAPIError_429WorkspaceCapacity(t *testing.T) {
+	msg := "Workspace is busy. Wait for active work to finish."
+	resp := &http.Response{
+		StatusCode: 429,
+		Header: http.Header{
+			"X-Error-Class": []string{"WorkspaceCapacityError"},
+			"Retry-After":   []string{"1"},
+		},
+	}
+
+	err := ParseAPIError(resp, []byte(`{"detail": "`+msg+`"}`))
+
+	rateLimitErr, ok := err.(*RateLimitError)
+	if !ok {
+		t.Fatalf("expected *RateLimitError, got %T", err)
+	}
+	if !rateLimitErr.Capacity || rateLimitErr.RetryAfter != time.Second {
+		t.Errorf("got Capacity=%v RetryAfter=%v, want true, 1s", rateLimitErr.Capacity, rateLimitErr.RetryAfter)
+	}
+	want := msg + " (retry after 1 second)"
+	if got := err.Error(); got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+	if !IsRetryable(err) {
+		t.Error("a busy workspace must be retryable")
 	}
 }
 

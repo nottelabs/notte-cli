@@ -2,12 +2,14 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/spf13/cobra"
 
+	"github.com/nottelabs/notte-cli/internal/output"
 	"github.com/nottelabs/notte-cli/internal/testutil"
 )
 
@@ -117,6 +119,52 @@ func TestRunVaultsCreate_Success(t *testing.T) {
 
 	if stdout == "" {
 		t.Error("expected output, got empty string")
+	}
+}
+
+// A plan limit is a 429, but waiting does not lift it: it must keep the API's
+// message, give no retry time and not exit as rate limited.
+func TestRunVaultsCreate_PlanLimit(t *testing.T) {
+	env := testutil.SetupTestEnv(t)
+	env.SetEnv("NOTTE_API_KEY", "test-key")
+
+	server := testutil.NewMockServer()
+	defer server.Close()
+	env.SetEnv("NOTTE_API_URL", server.URL())
+
+	msg := "Max active vaults limit exceeded (limit: 1, current: 1). Please close some vaults or upgrade your plan."
+	server.AddResponseWithHeaders("/vaults/create", 429, `{"detail": "`+msg+`"}`,
+		map[string]string{"X-Error-Class": "NotteApiMaxActiveResourcesError"})
+
+	origName := VaultCreateName
+	t.Cleanup(func() { VaultCreateName = origName })
+	VaultCreateName = "Test Vault"
+
+	origFormat := outputFormat
+	outputFormat = "json"
+	t.Cleanup(func() { outputFormat = origFormat })
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+
+	var err error
+	_, _ = testutil.CaptureOutput(func() { err = runVaultsCreate(cmd, nil) })
+	if err == nil || err.Error() != msg {
+		t.Fatalf("error %v, want the API message %q", err, msg)
+	}
+	code, exit := classifyError(err)
+	if code != "plan_limit" || exit != ExitFailure {
+		t.Errorf("got (%q, %d), want (plan_limit, %d)", code, exit, ExitFailure)
+	}
+
+	formatter := &output.JSONFormatter{ErrorCode: code}
+	_, stderr := testutil.CaptureOutput(func() { formatter.PrintError(err) })
+	var printed map[string]string
+	if jsonErr := json.Unmarshal([]byte(stderr), &printed); jsonErr != nil {
+		t.Fatalf("stderr %q is not one JSON object: %v", stderr, jsonErr)
+	}
+	if printed["code"] != "plan_limit" || printed["error"] != msg {
+		t.Errorf("printed %v", printed)
 	}
 }
 

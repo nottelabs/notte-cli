@@ -97,6 +97,7 @@ func classifyError(err error) (string, int) {
 	var usage *usageError
 	var confirm *confirmationError
 	var rateLimit *apierrors.RateLimitError
+	var planLimit *apierrors.PlanLimitError
 	var runFailed *runFailedError
 	var apiErr *apierrors.APIError
 	switch {
@@ -110,6 +111,9 @@ func classifyError(err error) (string, int) {
 		return "unauthorized", ExitAuth
 	case errors.As(err, &rateLimit):
 		return "rate_limited", ExitRateLimited
+	case errors.As(err, &planLimit):
+		// Retrying does not help, so it is not reported as rate limited.
+		return "plan_limit", ExitFailure
 	case errors.As(err, &apiErr):
 		if apiErr.StatusCode == 404 {
 			return "not_found", ExitNotFound

@@ -35,6 +35,9 @@ func TestClassifyError(t *testing.T) {
 		{&apierrors.APIError{StatusCode: 404, Message: "no such session"}, "not_found", ExitNotFound},
 		{&apierrors.APIError{StatusCode: 500, Message: "boom"}, "api_error", ExitFailure},
 		{&apierrors.RateLimitError{RetryAfter: time.Minute}, "rate_limited", ExitRateLimited},
+		{&apierrors.RateLimitError{RetryAfter: time.Second, Capacity: true}, "rate_limited", ExitRateLimited},
+		{&apierrors.PlanLimitError{StatusCode: 429, Message: "Max active vaults limit exceeded"}, "plan_limit", ExitFailure},
+		{fmt.Errorf("wrapped: %w", &apierrors.PlanLimitError{StatusCode: 429}), "plan_limit", ExitFailure},
 		{&confirmationError{action: "delete vault v1"}, "confirmation_required", ExitConfirm},
 		{&runFailedError{runID: "run_1"}, "run_failed", ExitRunFailed},
 	} {
