@@ -9,3 +9,7 @@ import "fmt"
 func (p Profile) readChromiumStorage(domains []string) (map[string]map[string]string, error) {
 	return nil, fmt.Errorf("reading a local browser profile is not available in the browser playground")
 }
+
+func (p Profile) readChromiumOPFS(domains []string) (map[string][]OPFSFile, int, error) {
+	return nil, 0, fmt.Errorf("reading a local browser profile is not available in the browser playground")
+}

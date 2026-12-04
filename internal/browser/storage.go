@@ -46,10 +46,18 @@ func ValidateDomains(domains []string) error {
 // State is the same origin-scoped snapshot saved by a cloud browser. Cookies
 // are mapped to the API shape by the command layer, never printed here.
 type State struct {
-	Cookies         []Cookie
-	LocalStorage    map[string]map[string]string
-	SessionStorage  map[string]map[string]string
+	Cookies        []Cookie
+	LocalStorage   map[string]map[string]string
+	SessionStorage map[string]map[string]string
+	// OPFS holds the origin private file system files a cloud profile keeps
+	// (X Chat's key file), by origin; OPFSSkipped counts those left out for
+	// being over MaxOPFSFileBytes.
+	OPFS            map[string][]OPFSFile
+	OPFSSkipped     int
 	DecryptFailures int
+	// opfsLeftOut are the origins whose files a live read left out (one was
+	// over MaxOPFSFileBytes): not read again from another tab.
+	opfsLeftOut map[string]bool
 }
 
 // ReadState reads a private copy of on-disk state. In-memory sessionStorage is
@@ -61,6 +69,9 @@ func (p Profile) ReadState(domains []string) (State, error) {
 		state.LocalStorage, err = p.readFirefoxStorage(domains)
 	} else {
 		state.LocalStorage, err = p.readChromiumStorage(domains)
+		if err == nil {
+			state.OPFS, state.OPFSSkipped, err = p.readChromiumOPFS(domains)
+		}
 	}
 	if err != nil {
 		return State{}, err

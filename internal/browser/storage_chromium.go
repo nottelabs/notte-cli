@@ -24,69 +24,11 @@ func (p Profile) readChromiumStorage(domains []string) (map[string]map[string]st
 	} else if err != nil {
 		return nil, fmt.Errorf("could not inspect local storage")
 	}
-	tmp, err := os.MkdirTemp("", "notte-storage-")
+	db, cleanup, err := openLevelDBSnapshot(source, "local storage", 512*1024*1024)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-	entries, err := os.ReadDir(source)
-	if err != nil {
-		return nil, fmt.Errorf("could not read local storage directory")
-	}
-	var copied int64
-	type fileVersion struct {
-		size     int64
-		modified int64
-	}
-	versions := map[string]fileVersion{}
-	for _, entry := range entries {
-		name := entry.Name()
-		if entry.IsDir() || name == "LOCK" || (name != "CURRENT" && !strings.HasPrefix(name, "MANIFEST-") && !strings.HasSuffix(name, ".log") && !strings.HasSuffix(name, ".ldb") && !strings.HasSuffix(name, ".sst")) {
-			continue
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return nil, fmt.Errorf("local storage changed while being copied; close the browser and retry")
-		}
-		if !info.Mode().IsRegular() {
-			return nil, fmt.Errorf("local storage contains an unexpected file")
-		}
-		copied += info.Size()
-		versions[name] = fileVersion{info.Size(), info.ModTime().UnixNano()}
-		if copied > 512*1024*1024 {
-			return nil, fmt.Errorf("local storage database is too large; use --cdp-url with --domain")
-		}
-		if err := copyFile(filepath.Join(source, name), filepath.Join(tmp, name)); err != nil {
-			return nil, fmt.Errorf("local storage changed while being copied; close the browser and retry")
-		}
-	}
-	// A multi-file copy is valid only while the source stays unchanged. A WAL
-	// append, compaction or manifest rotation must fail rather than import a
-	// potentially incomplete mix of database versions.
-	after, err := os.ReadDir(source)
-	if err != nil {
-		return nil, fmt.Errorf("local storage changed while being copied; close the browser and retry")
-	}
-	for _, entry := range after {
-		name := entry.Name()
-		if entry.IsDir() || name == "LOCK" || (name != "CURRENT" && !strings.HasPrefix(name, "MANIFEST-") && !strings.HasSuffix(name, ".log") && !strings.HasSuffix(name, ".ldb") && !strings.HasSuffix(name, ".sst")) {
-			continue
-		}
-		info, err := entry.Info()
-		version, existed := versions[name]
-		if err != nil || !existed || !info.Mode().IsRegular() || version != (fileVersion{info.Size(), info.ModTime().UnixNano()}) {
-			return nil, fmt.Errorf("local storage changed while being copied; close the browser and retry")
-		}
-		delete(versions, name)
-	}
-	if len(versions) != 0 {
-		return nil, fmt.Errorf("local storage changed while being copied; close the browser and retry")
-	}
-	db, err := leveldb.OpenFile(tmp, &opt.Options{ReadOnly: true, ErrorIfMissing: true, Strict: opt.StrictAll})
-	if err != nil {
-		return nil, fmt.Errorf("could not open local storage snapshot; close the browser and retry")
-	}
-	defer func() { _ = db.Close() }()
+	defer cleanup()
 	iter := db.NewIterator(nil, nil)
 	defer iter.Release()
 	bytesRead := 0
@@ -127,4 +69,88 @@ func (p Profile) readChromiumStorage(domains []string) (map[string]map[string]st
 		return nil, fmt.Errorf("local storage snapshot is corrupt; nothing was uploaded")
 	}
 	return out, nil
+}
+
+// openLevelDBSnapshot opens a read-only private copy of the LevelDB database in
+// source (no larger than maxBytes). A multi-file copy is valid only while the
+// source stays unchanged: a WAL append, compaction or manifest rotation during
+// the copy fails rather than open a mix of database versions. label names the
+// database in errors.
+func openLevelDBSnapshot(source, label string, maxBytes int64) (*leveldb.DB, func(), error) {
+	changed := fmt.Errorf("%s changed while being copied; close the browser and retry", label)
+	tmp, err := os.MkdirTemp("", "notte-storage-")
+	if err != nil {
+		return nil, nil, err
+	}
+	removeTmp := func() { _ = os.RemoveAll(tmp) }
+	entries, err := os.ReadDir(source)
+	if err != nil {
+		removeTmp()
+		return nil, nil, fmt.Errorf("could not read %s directory", label)
+	}
+	var copied int64
+	type fileVersion struct {
+		size     int64
+		modified int64
+	}
+	versions := map[string]fileVersion{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !levelDBFile(name) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			removeTmp()
+			return nil, nil, changed
+		}
+		if !info.Mode().IsRegular() {
+			removeTmp()
+			return nil, nil, fmt.Errorf("%s contains an unexpected file", label)
+		}
+		copied += info.Size()
+		versions[name] = fileVersion{info.Size(), info.ModTime().UnixNano()}
+		if copied > maxBytes {
+			removeTmp()
+			return nil, nil, fmt.Errorf("%s database is too large; use --cdp-url with --domain", label)
+		}
+		if err := copyFile(filepath.Join(source, name), filepath.Join(tmp, name)); err != nil {
+			removeTmp()
+			return nil, nil, changed
+		}
+	}
+	after, err := os.ReadDir(source)
+	if err != nil {
+		removeTmp()
+		return nil, nil, changed
+	}
+	for _, entry := range after {
+		name := entry.Name()
+		if entry.IsDir() || !levelDBFile(name) {
+			continue
+		}
+		info, err := entry.Info()
+		version, existed := versions[name]
+		if err != nil || !existed || !info.Mode().IsRegular() || version != (fileVersion{info.Size(), info.ModTime().UnixNano()}) {
+			removeTmp()
+			return nil, nil, changed
+		}
+		delete(versions, name)
+	}
+	if len(versions) != 0 {
+		removeTmp()
+		return nil, nil, changed
+	}
+	db, err := leveldb.OpenFile(tmp, &opt.Options{ReadOnly: true, ErrorIfMissing: true, Strict: opt.StrictAll})
+	if err != nil {
+		removeTmp()
+		return nil, nil, fmt.Errorf("could not open %s snapshot; close the browser and retry", label)
+	}
+	return db, func() { _ = db.Close(); removeTmp() }, nil
+}
+
+// levelDBFile reports whether name is one of a LevelDB database's own files (LOCK aside).
+func levelDBFile(name string) bool {
+	return name == "CURRENT" || strings.HasPrefix(name, "MANIFEST-") || strings.HasSuffix(name, ".log") ||
+		strings.HasSuffix(name, ".ldb") || strings.HasSuffix(name, ".sst")
 }
