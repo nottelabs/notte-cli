@@ -5063,6 +5063,18 @@ type ProfileNotteProxy struct {
 	Type          *string `json:"type,omitempty"`
 }
 
+// ProfileOpfsFile defines model for ProfileOpfsFile.
+type ProfileOpfsFile struct {
+	// GzipBase64 The file's bytes, gzipped, in standard base64 with padding.
+	GzipBase64 string `json:"gzip_base64"`
+
+	// Path The file's path from the origin's OPFS root, such as backups/chat_<id>.db.
+	Path string `json:"path"`
+
+	// Size The file's size in bytes, uncompressed (at most 4 MiB).
+	Size int `json:"size"`
+}
+
 // ProfileResponse defines model for ProfileResponse.
 type ProfileResponse struct {
 	// CreatedAt Profile creation timestamp
@@ -5136,6 +5148,9 @@ type ProfileStateImportRequest struct {
 	Domains      *[]string                      `json:"domains,omitempty"`
 	LocalStorage *map[string]map[string]string  `json:"local_storage,omitempty"`
 	Mode         *ProfileStateImportRequestMode `json:"mode,omitempty"`
+
+	// Opfs Origin private file system (OPFS) files by origin, in the format profiles save them. Only the files profiles keep are accepted: X Chat's key file on https://x.com (backups/chat_<id>.db). Each origin sent replaces the files stored for it.
+	Opfs *map[string][]ProfileOpfsFile `json:"opfs,omitempty"`
 
 	// Origins localStorage in the format of Playwright's context.storage_state(), so its export can be sent as is with its cookies. Imported as local_storage; cannot be combined with local_storage.
 	Origins        *[]PlaywrightStorageOrigin    `json:"origins,omitempty"`
