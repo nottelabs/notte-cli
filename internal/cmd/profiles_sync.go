@@ -29,7 +29,7 @@ var (
 
 var profilesSyncCmd = &cobra.Command{
 	Use:   "sync",
-	Short: "Sync local browser cookies and web storage into a Notte profile",
+	Short: "Sync local browser cookies, web storage and X Chat keys into a Notte profile",
 	Long: "Read cookies and localStorage from a local Firefox, Chrome, Brave, Edge, Chromium, Arc or\n" +
 		"Helium profile and upload them into a Notte cloud profile, so remote sessions\n" +
 		"and agents start already logged in. Arc and Helium are supported on macOS only.\n\n" +
@@ -37,7 +37,9 @@ var profilesSyncCmd = &cobra.Command{
 		"decrypted locally. Nothing leaves your computer until you confirm the upload,\n" +
 		"and with --domain you choose exactly which sites are included.\n\n" +
 		"With --cdp-url, read a running Chromium browser, including sessionStorage.\n\n" +
-		"IndexedDB, partitioned storage and device-bound credentials are not transferred.\n\n" +
+		"From Chromium browsers, X Chat's key file is included, so cloud sessions open X Chat\n" +
+		"without its PIN. IndexedDB, other site files, partitioned storage and device-bound\n" +
+		"credentials are not transferred.\n\n" +
 		"With --profile-id, state goes into an existing profile; without it a new\n" +
 		"profile is created and its id is printed for you to reuse next time.",
 	Args: cobra.NoArgs,
@@ -90,7 +92,7 @@ func runProfilesSync(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if len(result.Cookies) == 0 && storageItems(result.LocalStorage) == 0 && storageItems(result.SessionStorage) == 0 {
+	if len(result.Cookies) == 0 && storageItems(result.LocalStorage) == 0 && storageItems(result.SessionStorage) == 0 && opfsFiles(result.OPFS) == 0 {
 		return fmt.Errorf("no cookies or web storage found for the selected sites")
 	}
 	cookies := toAPICookies(result.Cookies)
@@ -103,10 +105,16 @@ func runProfilesSync(cmd *cobra.Command, args []string) error {
 	}
 	printCookieSummary(browser.ReadResult{Cookies: result.Cookies}, cookies)
 	PrintInfo(fmt.Sprintf("Web storage: %d localStorage origins, %d sessionStorage origins.", len(result.LocalStorage), len(result.SessionStorage)))
+	if files := opfsFiles(result.OPFS); files > 0 {
+		PrintInfo(fmt.Sprintf("X Chat: %d key file(s) included.", files))
+	}
+	if result.OPFSSkipped > 0 {
+		PrintInfo(fmt.Sprintf("X Chat: %d key file(s) over %d MiB were left out.", result.OPFSSkipped, browser.MaxOPFSFileBytes/(1024*1024)))
+	}
 	if syncCDPURL == "" {
 		PrintInfo("Disk sync does not include in-memory sessionStorage; use --cdp-url for live tab state.")
 	}
-	PrintInfo("IndexedDB, partitioned storage and device-bound credentials are not transferred.")
+	PrintInfo("IndexedDB, other site files, partitioned storage and device-bound credentials are not transferred.")
 
 	// Decide where the cookies will go and confirm before touching the network,
 	// so a decline (or a dry run) never creates anything.
@@ -119,7 +127,7 @@ func runProfilesSync(cmd *cobra.Command, args []string) error {
 		}
 		target = fmt.Sprintf("a new profile named %q", newName)
 	}
-	if !confirmStateSync(len(cookies), len(result.LocalStorage), len(result.SessionStorage), target) {
+	if !confirmStateSync(len(cookies), len(result.LocalStorage), len(result.SessionStorage), opfsFiles(result.OPFS), target) {
 		return PrintResult("Cancelled.", map[string]any{"cancelled": true})
 	}
 	readCancel()
@@ -198,7 +206,15 @@ func runProfilesSync(cmd *cobra.Command, args []string) error {
 }
 
 func needsStateImport(state browser.State, domains []string, live bool) bool {
-	return storageItems(state.LocalStorage) > 0 || storageItems(state.SessionStorage) > 0 || len(domains) > 0 || live
+	return storageItems(state.LocalStorage) > 0 || storageItems(state.SessionStorage) > 0 || opfsFiles(state.OPFS) > 0 || len(domains) > 0 || live
+}
+
+func opfsFiles(opfs map[string][]browser.OPFSFile) int {
+	count := 0
+	for _, files := range opfs {
+		count += len(files)
+	}
+	return count
 }
 
 func buildStateUpload(state browser.State, cookies []api.Cookie, domains []string, mode string, live bool) api.BrowserStateUploadRequest {
@@ -209,6 +225,16 @@ func buildStateUpload(state browser.State, cookies []api.Cookie, domains []strin
 		state.LocalStorage = map[string]map[string]string{}
 	}
 	request := api.BrowserStateUploadRequest{Cookies: cookies, LocalStorage: state.LocalStorage, Domains: domains, Mode: mode}
+	if len(state.OPFS) > 0 {
+		request.OPFS = map[string][]api.OPFSFileUpload{}
+		for origin, files := range state.OPFS {
+			uploads := make([]api.OPFSFileUpload, len(files))
+			for i, file := range files {
+				uploads[i] = api.OPFSFileUpload{Path: file.Path, Size: file.Size, GzipBase64: file.GzipBase64}
+			}
+			request.OPFS[origin] = uploads
+		}
+	}
 	if live {
 		if state.SessionStorage == nil {
 			state.SessionStorage = map[string]map[string]string{}
@@ -227,11 +253,11 @@ func storageItems(storage map[string]map[string]string) int {
 	return count
 }
 
-func confirmStateSync(cookies, local, session int, target string) bool {
+func confirmStateSync(cookies, local, session, keyFiles int, target string) bool {
 	if skipConfirmation {
 		return true
 	}
-	_, _ = fmt.Fprintf(os.Stderr, "Upload %d cookies, %d localStorage origins and %d sessionStorage origins into %s in mode %q? [y/N]: ", cookies, local, session, target, syncMode)
+	_, _ = fmt.Fprintf(os.Stderr, "Upload %d cookies, %d localStorage origins, %d sessionStorage origins and %d X Chat key files into %s in mode %q? [y/N]: ", cookies, local, session, keyFiles, target, syncMode)
 	reader := bufio.NewReader(os.Stdin)
 	answer, err := reader.ReadString('\n')
 	return (err == nil || err == io.EOF) && (strings.EqualFold(strings.TrimSpace(answer), "y") || strings.EqualFold(strings.TrimSpace(answer), "yes"))

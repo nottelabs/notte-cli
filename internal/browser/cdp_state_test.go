@@ -1,6 +1,7 @@
 package browser
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -204,5 +205,117 @@ func TestLiveStateRefusesUnsupportedUnicodeBeforeUpload(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), "Unicode") || len(state.Cookies) > 0 || len(state.LocalStorage) > 0 {
 			t.Fatal("unsupported live strings must abort the entire snapshot", err)
 		}
+	}
+}
+
+// xChatFixture serves two x.com tabs. Each answers the web storage read and
+// the OPFS read; opfs is the page's OPFS answer and reads counts OPFS reads.
+func xChatFixture(t *testing.T, opfs map[string]any, reads *int) *httptest.Server {
+	t.Helper()
+	var server *httptest.Server
+	var mu sync.Mutex
+	upgrader := websocket.Upgrader{CheckOrigin: func(_ *http.Request) bool { return true }}
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/json/list" {
+			ws := strings.Replace(server.URL, "http:", "ws:", 1)
+			_ = json.NewEncoder(w).Encode([]map[string]string{
+				{"type": "page", "url": "https://x.com/i/chat", "webSocketDebuggerUrl": ws + "/page/0"},
+				{"type": "page", "url": "https://x.com/home", "webSocketDebuggerUrl": ws + "/page/1"},
+			})
+			return
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		for {
+			var req struct {
+				ID     int            `json:"id"`
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
+			}
+			if err := conn.ReadJSON(&req); err != nil {
+				return
+			}
+			var result any
+			switch req.Method {
+			case "Network.getAllCookies":
+				result = map[string]any{"cookies": []map[string]any{{"name": "auth_token", "value": "synthetic", "domain": ".x.com", "path": "/", "session": true}}}
+			case "Runtime.evaluate":
+				expression, _ := req.Params["expression"].(string)
+				var value []byte
+				switch {
+				case expression == readWebStorage:
+					value, _ = json.Marshal(map[string]any{"origin": "https://x.com", "local": map[string]string{}, "session": map[string]string{}})
+				case strings.HasPrefix(expression, readOPFSScript) && req.Params["awaitPromise"] == true:
+					mu.Lock()
+					*reads++
+					mu.Unlock()
+					value, _ = json.Marshal(opfs)
+				default:
+					t.Error("unexpected evaluation")
+					return
+				}
+				result = map[string]any{"result": map[string]any{"type": "string", "value": string(value)}}
+			default:
+				t.Error("unexpected mutating CDP command", req.Method)
+				return
+			}
+			if err := conn.WriteJSON(map[string]any{"id": req.ID, "result": result}); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+func TestLiveStateReadsXChatKeyFileOnceAcrossTabs(t *testing.T) {
+	key := append([]byte("SQLite format 3\x00"), make([]byte, 50_000)...)
+	file, err := encodeOPFSFile("backups/chat_1466.db", key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	s := xChatFixture(t, map[string]any{"origin": "https://x.com", "files": []OPFSFile{file}, "skipped": 0}, &reads)
+	state, err := ReadCDPState(context.Background(), s.URL, []string{"x.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reads != 1 {
+		t.Fatalf("OPFS read %d times, want once for the origin's two tabs", reads)
+	}
+	files := state.OPFS["https://x.com"]
+	if len(files) != 1 || files[0].Path != "backups/chat_1466.db" || files[0].Size != int64(len(key)) || !bytes.Equal(gunzip(t, files[0].GzipBase64), key) {
+		t.Fatalf("key file does not round-trip: %d files", len(files))
+	}
+}
+
+func TestLiveStateLeavesOutXChatWhenAFileIsOversized(t *testing.T) {
+	file, err := encodeOPFSFile("backups/chat_1.db", []byte("key"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	s := xChatFixture(t, map[string]any{"origin": "https://x.com", "files": []OPFSFile{file}, "skipped": 1}, &reads)
+	state, err := ReadCDPState(context.Background(), s.URL, []string{"x.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, sent := state.OPFS["https://x.com"]; sent || state.OPFSSkipped != 1 || reads != 1 {
+		t.Fatalf("oversized file: origin sent %v, skipped %d, reads %d; want the origin left out, counted once", sent, state.OPFSSkipped, reads)
+	}
+}
+
+func TestLiveStateRefusesAnOPFSFileProfilesDoNotKeep(t *testing.T) {
+	file, err := encodeOPFSFile("backups/other.db", []byte("cache"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	s := xChatFixture(t, map[string]any{"origin": "https://x.com", "files": []OPFSFile{file}, "skipped": 0}, &reads)
+	if _, err := ReadCDPState(context.Background(), s.URL, []string{"x.com"}); err == nil {
+		t.Fatal("a file outside the allowlist was accepted")
 	}
 }

@@ -20,6 +20,17 @@ type BrowserStateUploadRequest struct {
 	Domains        []string                      `json:"domains,omitempty"`
 	Mode           string                        `json:"mode"`
 	StorageScope   string                        `json:"storage_scope,omitempty"`
+	// OPFS carries the origin private file system files a cloud profile keeps
+	// (X Chat's key file), by origin. Each origin sent replaces its stored files.
+	OPFS map[string][]OPFSFileUpload `json:"opfs,omitempty"`
+}
+
+// OPFSFileUpload is one OPFS file: its path from the origin's root, its size
+// and its bytes, gzipped, in standard base64.
+type OPFSFileUpload struct {
+	Path       string `json:"path"`
+	Size       int64  `json:"size"`
+	GzipBase64 string `json:"gzip_base64"`
 }
 
 type BrowserStateUploadResponse struct {

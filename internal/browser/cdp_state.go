@@ -55,7 +55,7 @@ const readWebStorage = `(() => JSON.stringify({origin:location.origin,local:Obje
 // pages. Distinct tab sessions for one origin cannot fit the cloud profile
 // schema: conflicting values fail rather than silently selecting an account.
 func ReadCDPState(ctx context.Context, endpoint string, domains []string) (State, error) {
-	state := State{LocalStorage: map[string]map[string]string{}, SessionStorage: map[string]map[string]string{}}
+	state := State{LocalStorage: map[string]map[string]string{}, SessionStorage: map[string]map[string]string{}, OPFS: map[string][]OPFSFile{}}
 	u, err := url.Parse(endpoint)
 	if err != nil || u.User != nil {
 		return State{}, fmt.Errorf("invalid --cdp-url")
@@ -219,6 +219,67 @@ func readTarget(ctx context.Context, endpoint string, domains []string, state *S
 		}
 		item.target[origin] = item.source
 	}
+	return readTargetOPFS(&c, origin, state)
+}
+
+// readTargetOPFS reads the page's allowed OPFS files (authOPFSFiles), once per
+// origin: every tab of an origin shares its file system.
+func readTargetOPFS(c *cdpConnection, origin string, state *State) error {
+	entries := authOPFSFiles[origin]
+	if len(entries) == 0 {
+		return nil
+	}
+	if _, read := state.OPFS[origin]; read || state.opfsLeftOut[origin] {
+		return nil
+	}
+	args := make([]map[string]string, len(entries))
+	for i, entry := range entries {
+		args[i] = map[string]string{"directory": entry.directory, "name": entry.name.String()}
+	}
+	encoded, err := json.Marshal(args)
+	if err != nil {
+		return err
+	}
+	var evaluated struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+		Exception json.RawMessage `json:"exceptionDetails"`
+	}
+	expression := readOPFSScript + "(" + string(encoded) + ", " + strconv.Itoa(MaxOPFSFileBytes) + ")"
+	if err := c.call("Runtime.evaluate", map[string]any{"expression": expression, "awaitPromise": true, "returnByValue": true}, &evaluated); err != nil {
+		return err
+	}
+	if len(evaluated.Exception) > 0 {
+		return fmt.Errorf("the origin private file system is unavailable on a selected page")
+	}
+	var snapshot struct {
+		Origin  string     `json:"origin"`
+		Files   []OPFSFile `json:"files"`
+		Skipped int        `json:"skipped"`
+	}
+	if err := json.Unmarshal([]byte(evaluated.Result.Value), &snapshot); err != nil {
+		return fmt.Errorf("invalid origin private file system snapshot")
+	}
+	if snapshot.Origin != origin {
+		return fmt.Errorf("selected page changed origin during sync; retry")
+	}
+	for _, file := range snapshot.Files {
+		if !opfsPathAllowed(origin, file.Path) || file.Size < 0 || file.Size > MaxOPFSFileBytes {
+			return fmt.Errorf("invalid origin private file system snapshot")
+		}
+	}
+	state.OPFSSkipped += snapshot.Skipped
+	if snapshot.Skipped > 0 {
+		// Each origin sent replaces the profile's files for it: one with a file
+		// left out is not sent, so the profile keeps the copy it holds.
+		if state.opfsLeftOut == nil {
+			state.opfsLeftOut = map[string]bool{}
+		}
+		state.opfsLeftOut[origin] = true
+		return nil
+	}
+	state.OPFS[origin] = snapshot.Files
 	return nil
 }
 
