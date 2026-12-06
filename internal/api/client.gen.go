@@ -887,6 +887,11 @@ const (
 	PaymentListItemProviderLink      PaymentListItemProvider = "link"
 )
 
+// Defines values for PaymentListItemPurchaseStatus.
+const (
+	Unverified PaymentListItemPurchaseStatus = "unverified"
+)
+
 // Defines values for PaymentNextActionResolution.
 const (
 	AutoResume                           PaymentNextActionResolution = "auto_resume"
@@ -1450,6 +1455,16 @@ type ActionSpace_InteractionActions_Item struct {
 
 // AddCredentialsRequest defines model for AddCredentialsRequest.
 type AddCredentialsRequest struct {
+	// Credentials Dictionary type for storing login credentials.
+	//
+	// At least one of email or username must be provided, but not both.
+	// Password is required. MFA secret is optional.
+	//
+	// Args:
+	//     email: The email address used for login. Cannot be used with username.
+	//     username: The username used for login. Cannot be used with email.
+	//     password: The password for the account. Required.
+	//     mfa_secret: Optional MFA/2FA secret key for generating one-time codes.
 	Credentials CredentialsDictInput `json:"credentials"`
 	Url         string               `json:"url"`
 }
@@ -1462,6 +1477,13 @@ type AddCredentialsResponse struct {
 
 // AddCreditCardRequest defines model for AddCreditCardRequest.
 type AddCreditCardRequest struct {
+	// CreditCard Dictionary type for storing credit card information.
+	//
+	// Args:
+	//     card_holder_name: The name of the credit card holder as it appears on the card
+	//     card_number: The credit card number
+	//     card_cvv: The 3 or 4 digit CVV security code on the back of the card
+	//     card_full_expiration: The card's expiration date in MM/YY or MM/YYYY format
 	CreditCard CreditCardDictInput `json:"credit_card"`
 }
 
@@ -2500,7 +2522,17 @@ type Credential struct {
 	Username *string `json:"username,omitempty"`
 }
 
-// CredentialsDictInput defines model for CredentialsDict-Input.
+// CredentialsDictInput Dictionary type for storing login credentials.
+//
+// At least one of email or username must be provided, but not both.
+// Password is required. MFA secret is optional.
+//
+// Args:
+//
+//	email: The email address used for login. Cannot be used with username.
+//	username: The username used for login. Cannot be used with email.
+//	password: The password for the account. Required.
+//	mfa_secret: Optional MFA/2FA secret key for generating one-time codes.
 type CredentialsDictInput struct {
 	Email     *string `json:"email,omitempty"`
 	MfaSecret *string `json:"mfa_secret,omitempty"`
@@ -2508,7 +2540,17 @@ type CredentialsDictInput struct {
 	Username  *string `json:"username,omitempty"`
 }
 
-// CredentialsDictOutput defines model for CredentialsDict-Output.
+// CredentialsDictOutput Dictionary type for storing login credentials.
+//
+// At least one of email or username must be provided, but not both.
+// Password is required. MFA secret is optional.
+//
+// Args:
+//
+//	email: The email address used for login. Cannot be used with username.
+//	username: The username used for login. Cannot be used with email.
+//	password: The password for the account. Required.
+//	mfa_secret: Optional MFA/2FA secret key for generating one-time codes.
 type CredentialsDictOutput struct {
 	Email     *string `json:"email,omitempty"`
 	MfaSecret *string `json:"mfa_secret,omitempty"`
@@ -2516,7 +2558,14 @@ type CredentialsDictOutput struct {
 	Username  *string `json:"username,omitempty"`
 }
 
-// CreditCardDictInput defines model for CreditCardDict-Input.
+// CreditCardDictInput Dictionary type for storing credit card information.
+//
+// Args:
+//
+//	card_holder_name: The name of the credit card holder as it appears on the card
+//	card_number: The credit card number
+//	card_cvv: The 3 or 4 digit CVV security code on the back of the card
+//	card_full_expiration: The card's expiration date in MM/YY or MM/YYYY format
 type CreditCardDictInput struct {
 	CardCvv            string `json:"card_cvv"`
 	CardFullExpiration string `json:"card_full_expiration"`
@@ -2524,7 +2573,14 @@ type CreditCardDictInput struct {
 	CardNumber         string `json:"card_number"`
 }
 
-// CreditCardDictOutput defines model for CreditCardDict-Output.
+// CreditCardDictOutput Dictionary type for storing credit card information.
+//
+// Args:
+//
+//	card_holder_name: The name of the credit card holder as it appears on the card
+//	card_number: The credit card number
+//	card_cvv: The 3 or 4 digit CVV security code on the back of the card
+//	card_full_expiration: The card's expiration date in MM/YY or MM/YYYY format
 type CreditCardDictOutput struct {
 	CardCvv            string `json:"card_cvv"`
 	CardFullExpiration string `json:"card_full_expiration"`
@@ -3526,11 +3582,28 @@ type GetCookiesResponse struct {
 
 // GetCredentialsResponse defines model for GetCredentialsResponse.
 type GetCredentialsResponse struct {
+	// Credentials Dictionary type for storing login credentials.
+	//
+	// At least one of email or username must be provided, but not both.
+	// Password is required. MFA secret is optional.
+	//
+	// Args:
+	//     email: The email address used for login. Cannot be used with username.
+	//     username: The username used for login. Cannot be used with email.
+	//     password: The password for the account. Required.
+	//     mfa_secret: Optional MFA/2FA secret key for generating one-time codes.
 	Credentials CredentialsDictOutput `json:"credentials"`
 }
 
 // GetCreditCardResponse defines model for GetCreditCardResponse.
 type GetCreditCardResponse struct {
+	// CreditCard Dictionary type for storing credit card information.
+	//
+	// Args:
+	//     card_holder_name: The name of the credit card holder as it appears on the card
+	//     card_number: The credit card number
+	//     card_cvv: The 3 or 4 digit CVV security code on the back of the card
+	//     card_full_expiration: The card's expiration date in MM/YY or MM/YYYY format
 	CreditCard CreditCardDictOutput `json:"credit_card"`
 }
 
@@ -4652,7 +4725,7 @@ type PaymentDisconnectResponse struct {
 // PaymentDisconnectResponseMode defines model for PaymentDisconnectResponse.Mode.
 type PaymentDisconnectResponseMode string
 
-// PaymentListItem defines model for PaymentListItem.
+// PaymentListItem A payment in a list. On a teammate's payment the wallet owner's links are null.
 type PaymentListItem struct {
 	// Amount Amount in currency units, serialized as an exact decimal string.
 	Amount           string             `json:"amount"`
@@ -4662,7 +4735,7 @@ type PaymentListItem struct {
 	CreatedAt        FlexibleTime       `json:"created_at"`
 	Currency         string             `json:"currency"`
 	ErrorCode        *string            `json:"error_code,omitempty"`
-	ExpiresAt        *string            `json:"expires_at,omitempty"`
+	ExpiresAt        *FlexibleTime      `json:"expires_at,omitempty"`
 	Id               string             `json:"id"`
 	MerchantName     string             `json:"merchant_name"`
 	MerchantUrl      string             `json:"merchant_url"`
@@ -4673,12 +4746,12 @@ type PaymentListItem struct {
 	Outcome *string `json:"outcome,omitempty"`
 
 	// OutcomeAmount The amount charged on the card, as an exact decimal string. Null until known.
-	OutcomeAmount  *string                  `json:"outcome_amount,omitempty"`
-	Provider       *PaymentListItemProvider `json:"provider,omitempty"`
-	PurchaseStatus *string                  `json:"purchase_status,omitempty"`
-	SessionId      string                   `json:"session_id"`
-	Status         string                   `json:"status"`
-	UpdatedAt      FlexibleTime             `json:"updated_at"`
+	OutcomeAmount  *string                        `json:"outcome_amount,omitempty"`
+	Provider       *PaymentListItemProvider       `json:"provider,omitempty"`
+	PurchaseStatus *PaymentListItemPurchaseStatus `json:"purchase_status,omitempty"`
+	SessionId      string                         `json:"session_id"`
+	Status         string                         `json:"status"`
+	UpdatedAt      FlexibleTime                   `json:"updated_at"`
 
 	// UserId The user who requested the payment.
 	UserId  string  `json:"user_id"`
@@ -4687,6 +4760,9 @@ type PaymentListItem struct {
 
 // PaymentListItemProvider defines model for PaymentListItem.Provider.
 type PaymentListItemProvider string
+
+// PaymentListItemPurchaseStatus defines model for PaymentListItem.PurchaseStatus.
+type PaymentListItemPurchaseStatus string
 
 // PaymentNextAction defines model for PaymentNextAction.
 type PaymentNextAction struct {
@@ -5529,7 +5605,7 @@ type SecretMetadata struct {
 	CreatedAt  FlexibleTime    `json:"created_at"`
 	Id         string          `json:"id"`
 	KeyHint    string          `json:"key_hint"`
-	LastUsedAt *string         `json:"last_used_at,omitempty"`
+	LastUsedAt *FlexibleTime   `json:"last_used_at,omitempty"`
 	Name       string          `json:"name"`
 	Namespace  SecretNamespace `json:"namespace"`
 }
