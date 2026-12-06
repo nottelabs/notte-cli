@@ -394,8 +394,8 @@ func viewSchedule(text *output.TextFormatter, schedule *api.FunctionSchedule, no
 
 func viewSecret(text *output.TextFormatter, secret *api.SecretMetadata, now time.Time) error {
 	used := "never"
-	if t, err := time.Parse(time.RFC3339, deref(secret.LastUsedAt)); err == nil {
-		used = relativeTime(t, now)
+	if secret.LastUsedAt != nil && !secret.LastUsedAt.IsZero() {
+		used = relativeTime(secret.LastUsedAt.Time, now)
 	}
 	if err := printDetails(text, secret.Name, [][2]string{
 		{"Secret", secret.Id},
@@ -539,8 +539,8 @@ func viewSecrets(text *output.TextFormatter, items []api.SecretMetadata, now tim
 	rows := make([][]string, 0, len(items))
 	for _, item := range items {
 		used := "never"
-		if t, err := time.Parse(time.RFC3339, deref(item.LastUsedAt)); err == nil {
-			used = relativeTime(t, now)
+		if item.LastUsedAt != nil && !item.LastUsedAt.IsZero() {
+			used = relativeTime(item.LastUsedAt.Time, now)
 		}
 		rows = append(rows, []string{item.Id, item.Name, item.KeyHint, used, relativeTime(item.CreatedAt.Time, now), consoleLink("settings", "function-secrets")})
 	}
