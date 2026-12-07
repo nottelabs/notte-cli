@@ -5018,7 +5018,7 @@ type PlaywrightStorageItem struct {
 	Value string `json:"value"`
 }
 
-// PlaywrightStorageOrigin defines model for PlaywrightStorageOrigin.
+// PlaywrightStorageOrigin One entry of `origins` in Playwright's `context.storage_state()` export.
 type PlaywrightStorageOrigin struct {
 	// IndexedDB Accepted but not imported: this endpoint does not import IndexedDB. Origins that carried any are listed in the response's indexed_db_origins_not_imported.
 	IndexedDB    *[]interface{}          `json:"indexedDB,omitempty"`
@@ -5086,7 +5086,11 @@ type ProductVariant struct {
 	Url        *string            `json:"url,omitempty"`
 }
 
-// ProfileCookiesImportRequest defines model for ProfileCookiesImportRequest.
+// ProfileCookiesImportRequest Cookies to persist into a profile.
+//
+// The canonical schema is Playwright's cookie JSON shape. Chrome extension
+// exports are accepted when “source_format="chrome"“ and normalized before
+// storage.
 type ProfileCookiesImportRequest struct {
 	Cookies      []Cookie                                 `json:"cookies"`
 	Mode         *ProfileCookiesImportRequestMode         `json:"mode,omitempty"`
@@ -5139,7 +5143,7 @@ type ProfileNotteProxy struct {
 	Type          *string `json:"type,omitempty"`
 }
 
-// ProfileOpfsFile defines model for ProfileOpfsFile.
+// ProfileOpfsFile One file of an origin private file system (OPFS), as profiles store it.
 type ProfileOpfsFile struct {
 	// GzipBase64 The file's bytes, gzipped, in standard base64 with padding.
 	GzipBase64 string `json:"gzip_base64"`
@@ -5218,7 +5222,7 @@ type ProfileSessionConfigResponse struct {
 	SessionConfig *ProfileSessionConfig `json:"session_config,omitempty"`
 }
 
-// ProfileStateImportRequest defines model for ProfileStateImportRequest.
+// ProfileStateImportRequest Import a bounded snapshot. Scoped replacement preserves unrelated sites.
 type ProfileStateImportRequest struct {
 	Cookies      *[]Cookie                      `json:"cookies,omitempty"`
 	Domains      *[]string                      `json:"domains,omitempty"`
