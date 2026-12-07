@@ -4,12 +4,17 @@ package browser
 
 import (
 	"bytes"
+	"encoding/binary"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/syndtr/goleveldb/leveldb"
+	"github.com/syndtr/goleveldb/leveldb/journal"
 	"github.com/syndtr/goleveldb/leveldb/opt"
 )
 
@@ -141,12 +146,103 @@ func openLevelDBSnapshot(source, label string, maxBytes int64) (*leveldb.DB, fun
 		removeTmp()
 		return nil, nil, changed
 	}
+	if err := renumberJournals(tmp); err != nil {
+		removeTmp()
+		return nil, nil, fmt.Errorf("could not read %s log: %w", label, err)
+	}
 	db, err := leveldb.OpenFile(tmp, &opt.Options{ReadOnly: true, ErrorIfMissing: true, Strict: opt.StrictAll})
 	if err != nil {
 		removeTmp()
-		return nil, nil, fmt.Errorf("could not open %s snapshot; close the browser and retry", label)
+		return nil, nil, fmt.Errorf("could not open %s snapshot: %w", label, err)
 	}
 	return db, func() { _ = db.Close(); removeTmp() }, nil
+}
+
+// journalSeqBase is above any sequence number a browser database reaches and
+// leaves room below goleveldb's 56-bit maximum.
+const journalSeqBase = uint64(1) << 55
+
+// renumberJournals rewrites the batch sequence numbers in the copied log files
+// so that they follow every sequence number the manifest records.
+//
+// Chromium opens LevelDB with reuse_logs: after a restart it keeps appending to
+// the previous log and records the log's highest sequence number in the
+// manifest. goleveldb treats a log batch numbered below the manifest's last
+// sequence as corrupt: strict mode refuses the database, and the default mode
+// skips the batch, dropping writes that exist only in the log. Log batches are
+// always newer than the tables, so numbering them above every table entry, in
+// file and record order, keeps their meaning. goleveldb still chooses which
+// logs to replay from the manifest.
+func renumberJournals(dir string) error {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	type logFile struct {
+		num  uint64
+		name string
+	}
+	var logs []logFile
+	for _, entry := range entries {
+		name := entry.Name()
+		if !strings.HasSuffix(name, ".log") {
+			continue
+		}
+		num, err := strconv.ParseUint(strings.TrimSuffix(name, ".log"), 10, 64)
+		if err != nil {
+			continue
+		}
+		logs = append(logs, logFile{num, name})
+	}
+	sort.Slice(logs, func(i, j int) bool { return logs[i].num < logs[j].num })
+	seq := journalSeqBase
+	for _, log := range logs {
+		path := filepath.Join(dir, log.name)
+		in, err := os.Open(path)
+		if err != nil {
+			return err
+		}
+		var out bytes.Buffer
+		reader := journal.NewReader(in, nil, true, true)
+		writer := journal.NewWriter(&out)
+		for {
+			record, err := reader.Next()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				_ = in.Close()
+				return fmt.Errorf("%s: %w", log.name, err)
+			}
+			batch, err := io.ReadAll(record)
+			if err != nil {
+				_ = in.Close()
+				return fmt.Errorf("%s: %w", log.name, err)
+			}
+			if len(batch) < 12 {
+				_ = in.Close()
+				return fmt.Errorf("%s: batch header is truncated", log.name)
+			}
+			binary.LittleEndian.PutUint64(batch, seq)
+			seq += uint64(binary.LittleEndian.Uint32(batch[8:12]))
+			w, err := writer.Next()
+			if err == nil {
+				_, err = w.Write(batch)
+			}
+			if err != nil {
+				_ = in.Close()
+				return err
+			}
+		}
+		_ = in.Close()
+		if err := writer.Close(); err != nil {
+			return err
+		}
+		if err := os.WriteFile(path, out.Bytes(), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // levelDBFile reports whether name is one of a LevelDB database's own files (LOCK aside).
