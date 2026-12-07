@@ -1,0 +1,14 @@
+# Agent instructions
+
+## Integration tests on every PR
+
+- Every new command, and every change to what an existing command does, comes with an integration test in `tests/integration` that runs the real `notte` command against the API, as `profiles_sync_chrome_test.go` does for `profiles sync`. A unit test alone is not enough.
+- Test with real inputs: data the real system produced (a browser's files, an API response, a user's config), not data our own code or a library we use wrote. A self-made fixture can miss formats the real system produces. Commit a fixture next to the script that generated it, with test data only, never data from a real account.
+- A test for a bug must reproduce it: run it against the code before the fix and check that it fails with the reported error.
+- Return the underlying error, not only a hint such as "retry". The hint must not hide the cause.
+- Before saying a feature works for users, run the command once the way a user would, on a real setup (for example a browser profile in daily use, not a fresh one). Report results without secret values.
+
+## Tests
+
+- Unit tests: `make test`.
+- Integration tests: `NOTTE_API_KEY=... NOTTE_API_URL=https://us-staging.notte.cc make test-integration`. CI runs them on every pull request into `main`.
