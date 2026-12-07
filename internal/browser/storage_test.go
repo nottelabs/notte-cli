@@ -1,10 +1,13 @@
 package browser
 
 import (
+	"bytes"
 	"database/sql"
 	"encoding/binary"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +16,7 @@ import (
 
 	"github.com/golang/snappy"
 	"github.com/syndtr/goleveldb/leveldb"
+	"github.com/syndtr/goleveldb/leveldb/journal"
 	"github.com/syndtr/goleveldb/leveldb/opt"
 	"github.com/syndtr/goleveldb/leveldb/util"
 )
@@ -292,5 +296,106 @@ func TestChromiumSnapshotDuringWritesAndCompaction(t *testing.T) {
 		if values["first"] == "" || values["first"] != values["second"] {
 			t.Fatal("concurrent database copy returned an incomplete atomic write")
 		}
+	}
+}
+
+// Chromium reuses its log across restarts (reuse_logs), so the log can hold
+// batches numbered below the manifest's last sequence. Those writes exist only
+// in the log and must be read, not refused or skipped.
+func TestChromiumSnapshotReadsReusedLogBelowManifestSequence(t *testing.T) {
+	p, db := localStorageProfile(t)
+	putStorage(t, db, "https://bsky.app", "login", "old")
+	for i := 0; i < 50; i++ {
+		putStorage(t, db, "https://bsky.app", "filler", strconv.Itoa(i))
+	}
+	if err := db.CompactRange(util.Range{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(p.path, "Local Storage", "leveldb")
+	logs, err := filepath.Glob(filepath.Join(dir, "*.log"))
+	if err != nil || len(logs) == 0 {
+		t.Fatal("fixture has no log", err)
+	}
+	sort.Strings(logs)
+	batch := new(leveldb.Batch)
+	batch.Put(append([]byte("_https://bsky.app\x00"), chromeText("login")...), chromeText("fresh"))
+	batch.Put(append([]byte("_https://bsky.app\x00"), chromeText("only-in-log")...), chromeText("kept"))
+	record := make([]byte, 12, 12+len(batch.Dump()))
+	binary.LittleEndian.PutUint64(record, 1) // below the manifest's last sequence
+	binary.LittleEndian.PutUint32(record[8:], uint32(batch.Len()))
+	record = append(record, batch.Dump()...)
+	var out bytes.Buffer
+	writer := journal.NewWriter(&out)
+	w, err := writer.Next()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.Write(record); err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logs[len(logs)-1], out.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	state, err := p.ReadState([]string{"bsky.app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	values := state.LocalStorage["https://bsky.app"]
+	if values["login"] != "fresh" || values["only-in-log"] != "kept" || values["filler"] != "49" {
+		t.Fatalf("reused log was not applied over the tables: %v", values)
+	}
+}
+
+// goleveldb ignores logs the manifest no longer selects, so a damaged leftover
+// log must not block the read.
+func TestChromiumSnapshotIgnoresObsoleteDamagedLog(t *testing.T) {
+	p, db := localStorageProfile(t)
+	putStorage(t, db, "https://bsky.app", "login", "kept")
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(p.path, "Local Storage", "leveldb")
+	reopened, err := leveldb.OpenFile(dir, nil) // moves to a new log
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+	logs, err := filepath.Glob(filepath.Join(dir, "*.log"))
+	if err != nil || len(logs) != 1 {
+		t.Fatal("fixture should hold one live log", logs, err)
+	}
+	live, err := strconv.ParseUint(strings.TrimSuffix(filepath.Base(logs[0]), ".log"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	obsolete := ""
+	for num := live - 1; num > 0; num-- {
+		matches, _ := filepath.Glob(filepath.Join(dir, fmt.Sprintf("*%06d*", num)))
+		if len(matches) == 0 {
+			obsolete = filepath.Join(dir, fmt.Sprintf("%06d.log", num))
+			break
+		}
+	}
+	if obsolete == "" {
+		t.Fatal("fixture leaves no free number below the live log", live)
+	}
+	if err := os.WriteFile(obsolete, bytes.Repeat([]byte{0xff}, 64), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	state, err := p.ReadState([]string{"bsky.app"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if state.LocalStorage["https://bsky.app"]["login"] != "kept" {
+		t.Fatal("value lost", state.LocalStorage)
 	}
 }
