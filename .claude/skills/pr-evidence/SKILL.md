@@ -32,7 +32,7 @@ Start with one line naming where it ran, then the transcript:
 
 Tested against a staging API @ abc1234 (`notte` built from this branch).
 
-    $ notte sessions list --limit 1
+    $ notte sessions list --page-size 1
     ...
 ```
 
