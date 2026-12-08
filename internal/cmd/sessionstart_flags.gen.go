@@ -28,9 +28,6 @@ var (
 	// The browser type to use. Supported values are chromium, chrome and chrome-nitro. chrome-nitro creates a managed Chrome Nitro session. chrome-nightly and chrome-turbo are legacy aliases for chrome.
 	SessionStartBrowserType string
 
-	// The CDP URL of another remote session provider.
-	SessionStartCdpUrl string
-
 	// Overwrite the chrome instance arguments
 	SessionStartChromeArgs []string
 
@@ -95,7 +92,6 @@ func RegisterSessionStartFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&SessionStartAuthRetry, "auth-retry", 0, "auth-retry (API default: 0)")
 	cmd.Flags().BoolVar(&SessionStartBlockAds, "block-ads", false, "Block ads and trackers in managed browsers using Basic filtering. Set false to disable. Does not configure externally supplied CDP browsers. (API default: true)")
 	cmd.Flags().StringVar(&SessionStartBrowserType, "browser-type", "", "The browser type to use. Supported values are chromium, chrome and chrome-nitro. chrome-nitro creates a managed Chrome Nitro session. chrome-nightly and chrome-turbo are legacy aliases for chrome. (API default: chromium) (chromium, chrome, firefox, chrome-nightly, chrome-turbo)")
-	cmd.Flags().StringVar(&SessionStartCdpUrl, "cdp-url", "", "The CDP URL of another remote session provider.")
 	cmd.Flags().StringSliceVar(&SessionStartChromeArgs, "chrome-args", []string{}, "Overwrite the chrome instance arguments (repeatable)")
 	cmd.Flags().BoolVar(&SessionStartDemonstrate, "demonstrate", false, "Whether to enable the Notte recorder extension for this session. The extension is installed but remains inactive when this is false. (API default: false)")
 	cmd.Flags().StringVar(&SessionStartDialogPolicy, "dialog-policy", "", "Who answers JavaScript dialogs (alert, confirm, prompt, beforeunload). `auto` (default): Notte answers them, dismissing alert, confirm and prompt and accepting beforeunload. `client`: Notte leaves them for your CDP client to accept or dismiss, and dismisses one nobody answers within 10 seconds. (API default: auto) (auto, client)")
@@ -148,10 +144,6 @@ func BuildSessionStartRequest(cmd *cobra.Command) (*api.ApiSessionStartRequest, 
 			return nil, fmt.Errorf("invalid browser-type: %w", err)
 		}
 		body.BrowserType = &val
-	}
-
-	if SessionStartCdpUrl != "" {
-		body.CdpUrl = &SessionStartCdpUrl
 	}
 
 	if len(SessionStartChromeArgs) > 0 {
