@@ -12,3 +12,7 @@
 
 - Unit tests: `make test`.
 - Integration tests: `NOTTE_API_KEY=... NOTTE_API_URL=https://us-staging.notte.cc make test-integration`. CI runs them on every pull request into `main`.
+
+## Evidence on every PR
+
+- Before `gh pr ready`, run the `pr-evidence` skill (`.claude/skills/pr-evidence/SKILL.md`): the PR description gets an `## Evidence` section with a redacted transcript of the changed commands against a real API.
