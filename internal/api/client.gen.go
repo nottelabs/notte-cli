@@ -1646,9 +1646,6 @@ type ApiSessionStartRequest struct {
 	// BrowserType The browser type to use. Supported values are chromium, chrome and chrome-nitro. chrome-nitro creates a managed Chrome Nitro session. chrome-nightly and chrome-turbo are legacy aliases for chrome.
 	BrowserType *ApiSessionStartRequest_BrowserType `json:"browser_type,omitempty"`
 
-	// CdpUrl The CDP URL of another remote session provider.
-	CdpUrl *string `json:"cdp_url,omitempty"`
-
 	// ChromeArgs Overwrite the chrome instance arguments
 	ChromeArgs *[]string `json:"chrome_args,omitempty"`
 
@@ -3670,9 +3667,6 @@ type GlobalScrapeRequest struct {
 
 	// BrowserType The browser type to use. Supported values are chromium and chrome. chrome-nightly and chrome-turbo are legacy aliases for chrome.
 	BrowserType *GlobalScrapeRequestBrowserType `json:"browser_type,omitempty"`
-
-	// CdpUrl The CDP URL of another remote session provider.
-	CdpUrl *string `json:"cdp_url,omitempty"`
 
 	// ChromeArgs Overwrite the chrome instance arguments
 	ChromeArgs *[]string `json:"chrome_args,omitempty"`
