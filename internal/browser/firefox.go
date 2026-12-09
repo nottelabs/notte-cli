@@ -126,8 +126,14 @@ func parseFirefoxProfiles(b Browser, root, ini string) []Profile {
 // snapshot and domain-filter helpers.
 func (p Profile) readFirefoxCookies(domains []string) (ReadResult, error) {
 	dbPath := filepath.Join(p.path, "cookies.sqlite")
-	if _, err := os.Stat(dbPath); err != nil {
+	info, err := os.Stat(dbPath)
+	if err != nil {
 		return ReadResult{}, fmt.Errorf("no cookie database found for profile %q", p.Name)
+	}
+	// A profile Firefox never finished setting up can hold an empty
+	// cookies.sqlite: it has no cookies, which is not an error.
+	if info.Size() == 0 {
+		return ReadResult{}, nil
 	}
 
 	tmpDir, err := os.MkdirTemp("", "notte-cookies-")
@@ -146,6 +152,15 @@ func (p Profile) readFirefoxCookies(domains []string) (ReadResult, error) {
 		return ReadResult{}, err
 	}
 	defer func() { _ = db.Close() }()
+
+	// Likewise a database without the moz_cookies table holds no cookies.
+	var tables int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = 'moz_cookies'`).Scan(&tables); err != nil {
+		return ReadResult{}, fmt.Errorf("could not read cookies: %w", err)
+	}
+	if tables == 0 {
+		return ReadResult{}, nil
+	}
 
 	filters := normalizeDomains(domains)
 

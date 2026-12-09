@@ -171,7 +171,6 @@ notte sessions start \
                                           # Disables page download and files --from session
   --advanced-stealth                      # Highest-fidelity browser for sites with
                                           # sophisticated bot detection (approved workspaces)
-  --cdp-url <url>                         # CDP URL of remote session provider
   --dialog-policy auto|client             # Who answers JavaScript dialogs: Notte (auto,
                                           # default) or your CDP client (client); one left
                                           # unanswered for 10 seconds is dismissed
