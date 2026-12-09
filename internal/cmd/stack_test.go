@@ -38,7 +38,7 @@ func TestInitScaffoldsALoadableStack(t *testing.T) {
 	for _, rel := range []string{
 		"notte.toml", ".gitignore", "AGENTS.md", "pyrightconfig.json",
 		"functions/__init__.py", "functions/_shared/__init__.py",
-		"functions/hello/main.py",
+		"functions/hello/main.py", "functions/hello/function.toml",
 	} {
 		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
 			t.Errorf("missing %s", rel)
@@ -694,5 +694,59 @@ func TestNewShipsNoScenario(t *testing.T) {
 	}
 	if len(scenarios) != 0 {
 		t.Fatalf("a new function must not be pre-opted into execution, got %d", len(scenarios))
+	}
+}
+
+// The per-function settings file is the documented place for settings. The
+// scaffolded notte.toml points at it rather than showing a [functions.<name>]
+// block, and the scaffolded function.toml sets nothing until edited.
+func TestInitPointsSettingsAtThePerFunctionFile(t *testing.T) {
+	dir := initInto(t)
+	raw, err := os.ReadFile(filepath.Join(dir, "notte.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "[functions.") {
+		t.Fatalf("notte.toml should not show a [functions.<name>] block:\n%s", raw)
+	}
+	if !strings.Contains(string(raw), "functions/hello/function.toml") {
+		t.Fatalf("notte.toml should point at the settings file:\n%s", raw)
+	}
+
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc, err := cfg.FunctionConfigFor(project.Function{Name: "hello", Entrypoint: "hello/main.py", Dir: true})
+	if err != nil {
+		t.Fatalf("the scaffolded function.toml must load: %v", err)
+	}
+	if fc.Name != "" || fc.Cron != "" || fc.Description != "" {
+		t.Fatalf("the scaffolded function.toml must set nothing, got %+v", fc)
+	}
+}
+
+func TestNewWritesACommentedSettingsFile(t *testing.T) {
+	dir := initInto(t)
+	if err := runStackNew(nil, []string{"scraper"}); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "functions", "scraper", "function.toml"))
+	if err != nil {
+		t.Fatalf("new should write function.toml: %v", err)
+	}
+	if !strings.Contains(string(raw), "scraper") || !strings.Contains(string(raw), "# cron") {
+		t.Fatalf("unexpected function.toml:\n%s", raw)
+	}
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc, err := cfg.FunctionConfigFor(project.Function{Name: "scraper", Entrypoint: "scraper/main.py", Dir: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fc.Source != "" {
+		t.Fatalf("a commented-out file must not count as configuration, got source %q", fc.Source)
 	}
 }

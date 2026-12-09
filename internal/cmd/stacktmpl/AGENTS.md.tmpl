@@ -13,13 +13,24 @@ functions/
     http.py
   my_function/
     main.py         the entrypoint — must define exactly one run()
+    function.toml   its settings
     parse.py        a helper, bundled into the artifact
     test_main.py    a test, never bundled
   quick.py          a single-file function
+  quick.toml        its settings
 ```
 
 Import shared code with relative imports: `from .parse import clean`,
 `from .._shared.http import fetch`. They are flattened away at deploy time.
+
+## Settings
+
+A function's settings (`name`, `description`, `domain`, `instructions`,
+`cron`, `cron_variables`, `secrets`, `self_healing`) go in the settings file
+beside its code: `function.toml` inside a directory function, `<name>.toml`
+beside a single-file one. `notte stack new` writes one with every key
+commented out. Put a function's settings there, not in `notte.toml`: a function
+configured in both places is an error, and an unknown key is too.
 
 ## The contract
 

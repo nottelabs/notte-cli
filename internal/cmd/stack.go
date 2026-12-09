@@ -95,6 +95,8 @@ func runStackInit(cmd *cobra.Command, args []string) error {
 		name = filepath.Base(abs)
 	}
 	data := map[string]string{"Name": name, "Example": "hello"}
+	// function.toml.tmpl names the function it configures, not the project.
+	fnData := map[string]string{"Name": data["Example"]}
 
 	// A function is scaffolded alongside the config so that `notte stack check`
 	// has something to check immediately, rather than reporting an empty stack.
@@ -107,6 +109,7 @@ func runStackInit(cmd *cobra.Command, args []string) error {
 		{filepath.Join(project.DefaultFunctionsDir, "_shared", "__init__.py"), ""},
 		{filepath.Join(project.DefaultFunctionsDir, "hello", "__init__.py"), ""},
 		{filepath.Join(project.DefaultFunctionsDir, "hello", project.EntrypointName), "main.py.tmpl"},
+		{filepath.Join(project.DefaultFunctionsDir, "hello", project.FunctionSidecar), "function.toml.tmpl"},
 		// The scaffolded function ships one scenario because it is
 		// demonstrably safe to run — it takes a string and returns a string,
 		// touching nothing. `notte stack new` deliberately ships none: a
@@ -122,7 +125,11 @@ func runStackInit(cmd *cobra.Command, args []string) error {
 			skipped = append(skipped, f.path)
 			continue
 		}
-		body, err := renderTemplate(f.tmpl, data)
+		tmplData := data
+		if f.tmpl == "function.toml.tmpl" {
+			tmplData = fnData
+		}
+		body, err := renderTemplate(f.tmpl, tmplData)
 		if err != nil {
 			return err
 		}
@@ -207,9 +214,17 @@ func runStackNew(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// The settings file is written commented out, so the function's settings
+	// have an obvious home beside its code and nothing changes until a key is
+	// uncommented.
+	settings, err := renderTemplate("function.toml.tmpl", map[string]string{"Name": name})
+	if err != nil {
+		return err
+	}
 	for path, content := range map[string][]byte{
-		filepath.Join(dir, "__init__.py"):          nil,
-		filepath.Join(dir, project.EntrypointName): body,
+		filepath.Join(dir, "__init__.py"):           nil,
+		filepath.Join(dir, project.EntrypointName):  body,
+		filepath.Join(dir, project.FunctionSidecar): settings,
 	} {
 		if err := os.WriteFile(path, content, 0o644); err != nil {
 			return err
@@ -217,8 +232,9 @@ func runStackNew(cmd *cobra.Command, args []string) error {
 	}
 
 	entry := filepath.Join(cfg.Project.FunctionsDir, name, project.EntrypointName)
+	settingsPath := filepath.Join(cfg.Project.FunctionsDir, name, project.FunctionSidecar)
 	return PrintResult(
-		fmt.Sprintf("created %s", entry),
-		map[string]any{"name": name, "entrypoint": entry},
+		fmt.Sprintf("created %s\ncreated %s", entry, settingsPath),
+		map[string]any{"name": name, "entrypoint": entry, "settings": settingsPath},
 	)
 }
