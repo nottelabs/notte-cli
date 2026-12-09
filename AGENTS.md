@@ -10,7 +10,7 @@
 
 ## Tests
 
-- Unit tests: `make test`.
+- Unit tests: `make test`. It also runs `bundle/`, which is its own Go module so the API server can import it, so a plain `go test ./...` from the root skips it; run `cd bundle && go test ./...` for that module.
 - Integration tests: `NOTTE_API_KEY=... NOTTE_API_URL=https://us-staging.notte.cc make test-integration`. CI runs them on every pull request into `main`.
 
 ## Evidence on every PR
