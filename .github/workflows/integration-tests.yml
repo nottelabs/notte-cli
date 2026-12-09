@@ -43,6 +43,12 @@ jobs:
       - name: Build CLI
         run: go build -o notte ./cmd/notte
 
+      # notte stack builds its Python environment with uv.
+      - name: Set up uv
+        uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          enable-cache: false
+
       - name: Run Integration Tests
         env:
           NOTTE_API_KEY: ${{ secrets.NOTTE_API_KEY }}

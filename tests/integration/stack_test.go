@@ -1,0 +1,376 @@
+//go:build integration
+
+package integration
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+// The notte stack commands run from inside a stack, so they need the CLI as a
+// binary rather than `go run ./cmd/notte` from the repository root.
+var (
+	stackBinOnce sync.Once
+	stackBin     string
+	stackBinErr  error
+)
+
+func notteBinary(t *testing.T) string {
+	t.Helper()
+	stackBinOnce.Do(func() {
+		dir, err := os.MkdirTemp("", "notte-stack-it-")
+		if err != nil {
+			stackBinErr = err
+			return
+		}
+		stackBin = filepath.Join(dir, "notte")
+		root, err := filepath.Abs(getProjectRoot())
+		if err != nil {
+			stackBinErr = err
+			return
+		}
+		cmd := exec.Command("go", "build", "-o", stackBin, "./cmd/notte")
+		cmd.Dir = root
+		if out, err := cmd.CombinedOutput(); err != nil {
+			stackBinErr = fmt.Errorf("go build: %w\n%s", err, out)
+		}
+	})
+	if stackBinErr != nil {
+		t.Fatal(stackBinErr)
+	}
+	return stackBin
+}
+
+// runStack runs `notte -o json <args>` with dir as the working directory.
+func runStack(t *testing.T, dir string, timeout time.Duration, args ...string) CLIResult {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, notteBinary(t), append([]string{"-o", "json"}, args...)...)
+	cmd.Dir = dir
+	cmd.Env = os.Environ()
+
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout = &stdout
+	cmd.Stderr = &stderr
+	exitCode := 0
+	if err := cmd.Run(); err != nil {
+		exitCode = -1
+		if exitErr, ok := err.(*exec.ExitError); ok {
+			exitCode = exitErr.ExitCode()
+		}
+	}
+	return CLIResult{Stdout: stdout.String(), Stderr: stderr.String(), ExitCode: exitCode}
+}
+
+func decodeStack(t *testing.T, result CLIResult, out any) {
+	t.Helper()
+	if err := json.Unmarshal([]byte(result.Stdout), out); err != nil {
+		t.Fatalf("invalid JSON: %v\nstdout: %s\nstderr: %s", err, result.Stdout, result.Stderr)
+	}
+}
+
+func randomSuffix(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 4)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+func writeFile(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+type stackLock struct {
+	Functions []struct {
+		Path string `json:"path"`
+		Envs map[string]struct {
+			FunctionID string `json:"function_id"`
+			Version    string `json:"version"`
+		} `json:"envs"`
+	} `json:"functions"`
+}
+
+func readStackLock(t *testing.T, dir string) stackLock {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "notte.lock.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock stackLock
+	if err := json.Unmarshal(raw, &lock); err != nil {
+		t.Fatal(err)
+	}
+	return lock
+}
+
+func lockedID(lock stackLock, path, env string) string {
+	for _, f := range lock.Functions {
+		if f.Path == path {
+			return f.Envs[env].FunctionID
+		}
+	}
+	return ""
+}
+
+// deleteFunctionSecret removes a function_env secret by name. The CLI has no
+// command for it, so this calls the API directly.
+func deleteFunctionSecret(t *testing.T, name string) {
+	t.Helper()
+	base := os.Getenv("NOTTE_API_URL")
+	if base == "" {
+		base = "https://api.notte.cc"
+	}
+	do := func(method, url string) (*http.Response, error) {
+		req, err := http.NewRequest(method, url, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Authorization", "Bearer "+os.Getenv("NOTTE_API_KEY"))
+		return http.DefaultClient.Do(req)
+	}
+	resp, err := do(http.MethodGet, base+"/secrets?namespace=function_env")
+	if err != nil {
+		t.Logf("Warning: list secrets: %v", err)
+		return
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var list struct {
+		Items []struct {
+			ID   string `json:"id"`
+			Name string `json:"name"`
+		} `json:"items"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
+		t.Logf("Warning: list secrets: %v", err)
+		return
+	}
+	for _, s := range list.Items {
+		if s.Name != name {
+			continue
+		}
+		del, err := do(http.MethodDelete, base+"/secrets/"+s.ID)
+		if err != nil {
+			t.Logf("Warning: delete secret %s: %v", name, err)
+			continue
+		}
+		_ = del.Body.Close()
+		if del.StatusCode >= 300 {
+			t.Logf("Warning: delete secret %s: HTTP %d", name, del.StatusCode)
+		}
+	}
+}
+
+// Runs every `notte stack` command the way a user would, against the real API:
+// scaffold a stack, add functions, build the environment, check, deploy,
+// report status, compare and push secrets, and adopt the deployed function
+// from a second checkout.
+func TestStackScaffoldDeployAndAdopt(t *testing.T) {
+	if _, err := exec.LookPath("uv"); err != nil {
+		t.Fatal("notte stack needs uv on PATH: https://docs.astral.sh/uv/")
+	}
+	suffix := randomSuffix(t)
+	fnName := "stack_it_" + suffix
+	secretFn := fnName + "_secret"
+	secretName := "STACK_IT_" + strings.ToUpper(suffix)
+	description := "stack integration test " + suffix
+
+	dir := filepath.Join(t.TempDir(), "stack")
+
+	// init
+	requireSuccess(t, runStack(t, filepath.Dir(dir), time.Minute, "stack", "init", dir, "--name", "stack-it"))
+	for _, rel := range []string{"notte.toml", "functions/hello/main.py", "functions/hello/function.toml"} {
+		if _, err := os.Stat(filepath.Join(dir, rel)); err != nil {
+			t.Fatalf("init did not write %s", rel)
+		}
+	}
+
+	// new, with a setting in the file new writes beside the function
+	var created struct {
+		Settings string `json:"settings"`
+	}
+	result := runStack(t, dir, time.Minute, "stack", "new", fnName)
+	requireSuccess(t, result)
+	decodeStack(t, result, &created)
+	settingsPath := filepath.Join(dir, created.Settings)
+	settings, err := os.ReadFile(settingsPath)
+	if err != nil {
+		t.Fatalf("new did not write its settings file: %v", err)
+	}
+	writeFile(t, settingsPath, string(settings)+fmt.Sprintf("\ndescription = %q\n", description))
+
+	// A second function reads a secret, so secrets diff has something to report.
+	requireSuccess(t, runStack(t, dir, time.Minute, "stack", "new", secretFn))
+	writeFile(t, filepath.Join(dir, "functions", secretFn, "main.py"), fmt.Sprintf(`from notte_sdk.types import os
+from pydantic import BaseModel
+
+
+class Response(BaseModel):
+    configured: bool
+
+
+def run() -> Response:
+    return Response(configured=bool(os.environ["%s"]))
+`, secretName))
+
+	// sync
+	var synced struct {
+		Python    string   `json:"python"`
+		Installed []string `json:"installed"`
+	}
+	result = runStack(t, dir, 5*time.Minute, "stack", "sync")
+	requireSuccess(t, result)
+	decodeStack(t, result, &synced)
+	if synced.Python == "" || len(synced.Installed) == 0 {
+		t.Fatalf("sync built no environment: %s", result.Stdout)
+	}
+
+	// check
+	var checked struct {
+		Failed    int `json:"failed"`
+		Functions []struct {
+			Name string `json:"name"`
+		} `json:"functions"`
+	}
+	result = runStack(t, dir, 5*time.Minute, "stack", "check")
+	requireSuccess(t, result)
+	decodeStack(t, result, &checked)
+	if checked.Failed != 0 || len(checked.Functions) != 3 {
+		t.Fatalf("check: %s", result.Stdout)
+	}
+
+	// doctor
+	var doctor struct {
+		Env           string `json:"env"`
+		RuntimeStatus string `json:"runtime_status"`
+	}
+	result = runStack(t, dir, 2*time.Minute, "stack", "doctor")
+	requireSuccess(t, result)
+	decodeStack(t, result, &doctor)
+	if doctor.Env == "" || doctor.RuntimeStatus == "" {
+		t.Fatalf("doctor: %s", result.Stdout)
+	}
+	env := doctor.Env
+
+	// deploy
+	for _, name := range []string{fnName, secretFn} {
+		requireSuccess(t, runStack(t, dir, 5*time.Minute, "stack", "deploy", name, "--yes"))
+	}
+	lock := readStackLock(t, dir)
+	fnID := lockedID(lock, fnName+"/main.py", env)
+	secretFnID := lockedID(lock, secretFn+"/main.py", env)
+	t.Cleanup(func() {
+		cleanupFunction(t, fnID)
+		cleanupFunction(t, secretFnID)
+	})
+	if fnID == "" || secretFnID == "" {
+		t.Fatalf("deploy recorded no function id under %q in notte.lock.json", env)
+	}
+
+	// The description from the settings file reached the deployed function.
+	result = runCLI(t, "functions", "show", "--function-id", fnID)
+	requireSuccess(t, result)
+	var shown struct {
+		Description string `json:"description"`
+	}
+	decodeStack(t, result, &shown)
+	if shown.Description != description {
+		t.Fatalf("deployed description = %q, want %q from function.toml", shown.Description, description)
+	}
+
+	// status
+	var status struct {
+		Env       string `json:"env"`
+		Functions []struct {
+			Name  string `json:"name"`
+			State string `json:"state"`
+		} `json:"functions"`
+	}
+	result = runStack(t, dir, 2*time.Minute, "stack", "status")
+	requireSuccess(t, result)
+	decodeStack(t, result, &status)
+	states := map[string]string{}
+	for _, f := range status.Functions {
+		states[f.Name] = f.State
+	}
+	if status.Env != env || states[fnName] != "up to date" || states["hello"] != "not deployed" {
+		t.Fatalf("status: %s", result.Stdout)
+	}
+
+	// A second deploy of unchanged sources uploads nothing.
+	var again struct {
+		Unchanged []string `json:"unchanged"`
+	}
+	result = runStack(t, dir, 5*time.Minute, "stack", "deploy", fnName, "--yes")
+	requireSuccess(t, result)
+	decodeStack(t, result, &again)
+	if !slices.Contains(again.Unchanged, fnName) {
+		t.Fatalf("redeploy: %s", result.Stdout)
+	}
+
+	// secrets diff, then push, then diff again
+	var diff struct {
+		Missing   []string `json:"missing"`
+		Satisfied []string `json:"satisfied"`
+	}
+	result = runStack(t, dir, 2*time.Minute, "stack", "secrets", "diff")
+	requireSuccess(t, result)
+	decodeStack(t, result, &diff)
+	if !slices.Contains(diff.Missing, secretName) {
+		t.Fatalf("secrets diff should report %s as missing: %s", secretName, result.Stdout)
+	}
+
+	envFile := filepath.Join(t.TempDir(), "secrets.env")
+	writeFile(t, envFile, secretName+"=integration-test-value\n")
+	t.Cleanup(func() { deleteFunctionSecret(t, secretName) })
+	var pushed struct {
+		Created []string `json:"created"`
+	}
+	result = runStack(t, dir, 2*time.Minute, "stack", "secrets", "push", envFile)
+	requireSuccess(t, result)
+	decodeStack(t, result, &pushed)
+	if !slices.Contains(pushed.Created, secretName) {
+		t.Fatalf("secrets push: %s", result.Stdout)
+	}
+	result = runStack(t, dir, 2*time.Minute, "stack", "secrets", "diff")
+	requireSuccess(t, result)
+	diff.Missing, diff.Satisfied = nil, nil
+	decodeStack(t, result, &diff)
+	if !slices.Contains(diff.Satisfied, secretName) || slices.Contains(diff.Missing, secretName) {
+		t.Fatalf("secrets diff after push: %s", result.Stdout)
+	}
+
+	// pull: a second checkout adopts the deployed function under the same id.
+	other := filepath.Join(t.TempDir(), "other")
+	requireSuccess(t, runStack(t, filepath.Dir(other), time.Minute, "stack", "init", other, "--name", "stack-it"))
+	result = runStack(t, other, 5*time.Minute, "stack", "pull", "--write-sources=false")
+	requireSuccess(t, result)
+	var adoptedID string
+	for _, f := range readStackLock(t, other).Functions {
+		if id := f.Envs[env].FunctionID; id == fnID {
+			adoptedID = id
+		}
+	}
+	if adoptedID == "" {
+		t.Fatalf("pull did not adopt %s (%s) into the second checkout's lockfile", fnName, fnID)
+	}
+}
