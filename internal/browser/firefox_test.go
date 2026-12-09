@@ -1,7 +1,9 @@
 package browser
 
 import (
+	"compress/gzip"
 	"database/sql"
+	"io"
 	"os"
 	"path/filepath"
 	"testing"
@@ -182,5 +184,80 @@ Path=Profiles/does-not-exist
 `
 	if got := parseFirefoxProfiles(firefoxBrowser(t), root, ini); len(got) != 0 {
 		t.Errorf("expected no profiles for a missing dir, got %d", len(got))
+	}
+}
+
+// writeGzipFixture decompresses a testdata fixture to path.
+func writeGzipFixture(t *testing.T, fixture, path string) {
+	t.Helper()
+	f, err := os.Open(filepath.Join("testdata", "firefox", fixture))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = f.Close() }()
+	gz, err := gzip.NewReader(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(gz)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A profile whose cookies.sqlite is an empty file, as found on a machine whose
+// Firefox "default" profile was never used, has no cookies: it is not an error.
+func TestReadFirefoxCookiesEmptyDatabaseFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "cookies.sqlite"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p := Profile{Browser: firefoxBrowser(t), Dir: "default", Name: "default", path: dir}
+
+	res, err := p.readFirefoxCookies(nil)
+	if err != nil {
+		t.Fatalf("readFirefoxCookies: %v", err)
+	}
+	if len(res.Cookies) != 0 {
+		t.Fatalf("got %d cookies, want none", len(res.Cookies))
+	}
+	state, err := p.ReadState(nil)
+	if err != nil {
+		t.Fatalf("ReadState: %v", err)
+	}
+	if len(state.Cookies) != 0 || len(state.LocalStorage) != 0 {
+		t.Fatalf("got %d cookies and %d storage origins, want none", len(state.Cookies), len(state.LocalStorage))
+	}
+}
+
+// A SQLite file without the moz_cookies table also has no cookies.
+func TestReadFirefoxCookiesWithoutCookieTable(t *testing.T) {
+	dir := t.TempDir()
+	db, err := sql.Open("sqlite", filepath.Join(dir, "cookies.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE other (id INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	_ = db.Close()
+	p := Profile{Browser: firefoxBrowser(t), Dir: "default", Name: "default", path: dir}
+	res, err := p.readFirefoxCookies(nil)
+	if err != nil || len(res.Cookies) != 0 {
+		t.Fatalf("got %d cookies, err %v; want none, nil", len(res.Cookies), err)
+	}
+}
+
+// The cookie database Firefox writes for a new profile reads as no cookies.
+func TestReadFirefoxCookiesNewProfile(t *testing.T) {
+	dir := t.TempDir()
+	writeGzipFixture(t, "new-profile-cookies.sqlite.gz", filepath.Join(dir, "cookies.sqlite"))
+	p := Profile{Browser: firefoxBrowser(t), Dir: "new", Name: "new", path: dir}
+	res, err := p.readFirefoxCookies(nil)
+	if err != nil || len(res.Cookies) != 0 {
+		t.Fatalf("got %d cookies, err %v; want none, nil", len(res.Cookies), err)
 	}
 }
