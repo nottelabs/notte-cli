@@ -341,3 +341,21 @@ func TestLiteralIDWithPatternCharacters(t *testing.T) {
 		t.Fatalf("got %v %+v", err, sel)
 	}
 }
+
+// A single-file function named project at the top keeps its settings in
+// functions/project.toml, as before projects existed. That file is its
+// settings, not a misplaced marker.
+func TestTopLevelProjectPyKeepsItsSettingsFile(t *testing.T) {
+	cfg := loadCfg(t, map[string]string{
+		"functions/project.py":   fnBody,
+		"functions/project.toml": "description = \"settings\"\n",
+	})
+	fns, _, err := DiscoverAll(cfg)
+	if err != nil {
+		t.Fatalf("an existing project.py with its settings file must keep working: %v", err)
+	}
+	fc, err := cfg.FunctionConfigFor(fns[0])
+	if err != nil || fc.Description != "settings" {
+		t.Fatalf("got %+v, %v", fc, err)
+	}
+}

@@ -137,7 +137,12 @@ func DiscoverAll(cfg *Config) ([]Function, []Connector, error) {
 	var functions []Function
 	var connectors []Connector
 
-	if _, err := os.Stat(path.Join(root, ProjectMarker)); err == nil {
+	// functions/project.toml is the settings file of a single-file function
+	// functions/project.py, which predates projects. Without one, it is a
+	// marker in the wrong place.
+	_, markerErr := os.Stat(path.Join(root, ProjectMarker))
+	_, projectPyErr := os.Stat(path.Join(root, strings.TrimSuffix(ProjectMarker, ".toml")+".py"))
+	if markerErr == nil && projectPyErr != nil {
 		return nil, nil, fmt.Errorf("%s/%s: the functions directory itself cannot be a project; put %s in a folder under it",
 			cfg.Project.FunctionsDir, ProjectMarker, ProjectMarker)
 	}
