@@ -7,6 +7,7 @@ import (
 	"compress/gzip"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -177,5 +178,63 @@ func TestStateTooLargeShowsFiveSites(t *testing.T) {
 	}
 	if !strings.HasPrefix(err.Error(), "browser state is 12.0 MiB, over the 8 MiB sync limit; largest: https://a.example (2.0 MiB)") {
 		t.Fatalf("message %q", err.Error())
+	}
+}
+
+// Storage over the limit does not stop the read: cookies are still counted,
+// so a large cookie jar shows in the list too.
+func TestStateTooLargeStillCountsCookies(t *testing.T) {
+	p := Profile{Browser: firefoxBrowser(t), Dir: "large", Name: "large", path: t.TempDir()}
+	untarProfile(t, "large-storage.tgz", p.path)
+	db, err := sql.Open("sqlite", filepath.Join(p.path, "cookies.sqlite"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`CREATE TABLE moz_cookies (id INTEGER PRIMARY KEY, originAttributes TEXT NOT NULL DEFAULT '',
+		name TEXT, value TEXT, host TEXT, path TEXT, expiry INTEGER, isSecure INTEGER, isHttpOnly INTEGER, sameSite INTEGER)`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 40; i++ {
+		if _, err := db.Exec(`INSERT INTO moz_cookies (host, name, value, path, expiry, isSecure, isHttpOnly, sameSite)
+			VALUES ('example.com', ?, ?, '/', 4102444800000, 1, 1, 1)`, fmt.Sprintf("c%d", i), strings.Repeat("v", 4000)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_ = db.Close()
+
+	_, err = p.ReadState(nil)
+	var tooLarge *StateTooLargeError
+	if !errors.As(err, &tooLarge) {
+		t.Fatalf("ReadState error = %v, want a StateTooLargeError", err)
+	}
+	found := false
+	for _, s := range tooLarge.Largest {
+		found = found || (s.Site == "cookies" && s.Bytes > 160_000)
+	}
+	if !found {
+		t.Fatalf("cookies missing from %+v", tooLarge.Largest)
+	}
+}
+
+// Sites measured after the limit count their JSON size: a value of quotes
+// takes twice its length once encoded.
+func TestStateTooLargeCountsEncodedSize(t *testing.T) {
+	p, db := localStorageProfile(t)
+	putStorage(t, db, "https://a.example", "k", strings.Repeat("a", 5*1024*1024))
+	putStorage(t, db, "https://b.example", "k", strings.Repeat("a", 4*1024*1024))
+	putStorage(t, db, "https://c.example", "k", strings.Repeat(`"`, 3*1024*1024))
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	_, err := p.ReadState(nil)
+	var tooLarge *StateTooLargeError
+	if !errors.As(err, &tooLarge) {
+		t.Fatalf("ReadState error = %v, want a StateTooLargeError", err)
+	}
+	if first := tooLarge.Largest[0]; first.Site != "https://c.example" || first.Bytes < 6*1024*1024 {
+		t.Fatalf("largest = %+v, want c.example at about 6 MiB encoded", first)
+	}
+	if tooLarge.Bytes < 15*1024*1024 {
+		t.Fatalf("total %d, want at least 15 MiB", tooLarge.Bytes)
 	}
 }

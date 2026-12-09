@@ -69,7 +69,7 @@ func (p Profile) readChromiumStorage(domains []string) (map[string]map[string]st
 			over = map[string]int{}
 		}
 		if over != nil {
-			over[origin] += len(name) + len(value)
+			over[origin] += jsonItemSize(name, value)
 			continue
 		}
 		if out[origin] == nil {
@@ -81,7 +81,7 @@ func (p Profile) readChromiumStorage(domains []string) (map[string]map[string]st
 		return nil, fmt.Errorf("local storage snapshot is corrupt; nothing was uploaded")
 	}
 	if over != nil {
-		return nil, newStateTooLarge(State{LocalStorage: out}, over)
+		return nil, &storageOverLimit{kept: out, measured: over}
 	}
 	return out, nil
 }

@@ -47,6 +47,32 @@ func formatSize(n int) string {
 	return fmt.Sprintf("%d B", n)
 }
 
+// storageOverLimit is web storage past MaxStateBytes: the origins read before
+// the limit, and the size of each origin measured after it, whose values were
+// not kept. ReadState still reads cookies and X Chat files, then reports all.
+type storageOverLimit struct {
+	kept     map[string]map[string]string
+	measured map[string]int
+}
+
+func (e *storageOverLimit) Error() string {
+	return newStateTooLarge(State{LocalStorage: e.kept}, e.measured).Error()
+}
+
+// jsonItemSize is what one storage item adds to the encoded state: its key and
+// value as JSON strings, with their separators.
+func jsonItemSize(key, value string) int {
+	return jsonStringSize(key) + jsonStringSize(value) + 2
+}
+
+func jsonStringSize(s string) int {
+	raw, err := json.Marshal(s)
+	if err != nil {
+		return len(s) + 2
+	}
+	return len(raw)
+}
+
 // siteSizes measures state by site, adding extra: the sizes of sites a reader
 // measured but did not keep once the limit was passed.
 func siteSizes(state State, extra map[string]int) map[string]int {
@@ -57,17 +83,19 @@ func siteSizes(state State, extra map[string]int) map[string]int {
 	for _, storage := range []map[string]map[string]string{state.LocalStorage, state.SessionStorage} {
 		for origin, items := range storage {
 			for k, v := range items {
-				sizes[origin] += len(k) + len(v)
+				sizes[origin] += jsonItemSize(k, v)
 			}
 		}
 	}
 	for origin, files := range state.OPFS {
-		for _, f := range files {
-			sizes[origin] += len(f.Path) + len(f.GzipBase64)
+		if raw, err := json.Marshal(files); err == nil {
+			sizes[origin] += len(raw)
 		}
 	}
-	for _, c := range state.Cookies {
-		sizes["cookies"] += len(c.Name) + len(c.Value) + len(c.Domain) + len(c.Path)
+	if len(state.Cookies) > 0 {
+		if raw, err := json.Marshal(state.Cookies); err == nil {
+			sizes["cookies"] = len(raw)
+		}
 	}
 	return sizes
 }
