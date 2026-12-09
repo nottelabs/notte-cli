@@ -32,6 +32,7 @@ published_empty=$(jq -c '.id = 1 | .assets = []' "$real")
 draft=$(jq -c '.id = 2 | .draft = true | .assets = [] | .html_url = "https://github.com/nottelabs/notte-cli/releases/tag/untagged-0123456789abcdef"' "$real")
 draft_uploaded=$(jq -c '.id = 2 | .draft = true | .html_url = "https://github.com/nottelabs/notte-cli/releases/tag/untagged-0123456789abcdef"' "$real")
 second_draft=$(jq -c '.id = 3 | .draft = true | .assets = [] | .html_url = "https://github.com/nottelabs/notte-cli/releases/tag/untagged-fedcba9876543210"' "$real")
+renamed_draft=$(jq -c '.id = 6 | .draft = true | .assets = [] | .name = "Release notes"' "$real")
 older=$(jq -c '.id = 4 | .tag_name = "v0.0.92" | .name = "v0.0.92" | .html_url = "https://github.com/nottelabs/notte-cli/releases/tag/v0.0.92"' "$real")
 older_draft=$(jq -c '.id = 5 | .draft = true | .tag_name = "v0.0.92" | .assets = []' "$real")
 
@@ -78,14 +79,20 @@ check published_without_files_and_draft 1 "Delete the published release, keep th
 check published_with_files_and_draft 1 "Delete the published release" \
 	"$(page "$draft" "$published")"
 
-check published_without_files_only 1 "has a published release without files" \
+check published_without_files_only 1 "already has a published release (https://github.com/nottelabs/notte-cli/releases/tag/v0.0.93) and no draft" \
 	"$(page "$published_empty" "$older")"
 
-check two_published_releases 1 "has a published release without files" \
+check two_published_releases 1 "and no draft" \
 	"$(page "$published" "$published_empty")"
 
-check published_with_files_only 0 "already published with its files" \
+# GoReleaser with use_existing_draft looks only for a draft, so re-running it on
+# a published release would create a second release.
+check published_with_files_only 1 "re-running Release would create a second release" \
 	"$(page "$published" "$older")"
+
+# GoReleaser finds the draft by its title, not its tag.
+check renamed_draft 1 "is titled 'Release notes'" \
+	"$(page "$renamed_draft" "$older")"
 
 check neither 1 "has no draft release" \
 	"$(page "$older" "$older_draft")"

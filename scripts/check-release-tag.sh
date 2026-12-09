@@ -10,10 +10,9 @@
 # fails, and the published release stays "Latest" with no files, so install.sh
 # gets a 404.
 #
-# Passes when the tag has exactly one draft and no published release, or when
-# its only release is already published with GoReleaser's checksums.txt (a
-# re-run after a later step, such as the Homebrew formula, failed). Fails in
-# every other case, before anything is uploaded.
+# Passes only when the tag has exactly one draft, titled with the tag (GoReleaser
+# finds the draft by title), and no published release. Fails in every other
+# case, before anything is uploaded.
 set -euo pipefail
 
 tag=${1:?usage: check-release-tag.sh vX.Y.Z}
@@ -22,13 +21,11 @@ tag=${1:?usage: check-release-tag.sh vX.Y.Z}
 # The workflow token lists draft releases only with push access (contents: write).
 releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases")
 
-# One line per release of this tag: draft, has checksums.txt, URL.
-mine=$(jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag)
-  | [.draft, ([.assets[].name] | index("checksums.txt") != null), .html_url] | @tsv' <<<"$releases")
+# One line per release of this tag: draft, title, URL.
+mine=$(jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | [.draft, .name, .html_url] | @tsv' <<<"$releases")
 
 drafts=$(awk -F '\t' '$1 == "true" { print $3 }' <<<"$mine")
 published=$(awk -F '\t' '$1 == "false" { print $3 }' <<<"$mine")
-published_with_files=$(awk -F '\t' '$1 == "false" && $2 == "true" { print $3 }' <<<"$mine")
 count() { awk 'NF { n++ } END { print n + 0 }' <<<"$1"; }
 
 if [ "$(count "$drafts")" -gt 1 ]; then
@@ -42,16 +39,18 @@ if [ -n "$published" ] && [ -n "$drafts" ]; then
 fi
 
 if [ -n "$published" ]; then
-	if [ "$(count "$published")" -eq 1 ] && [ -n "$published_with_files" ]; then
-		echo "$tag is already published with its files ($published): re-running GoReleaser on it."
-		exit 0
-	fi
-	echo "::error::$tag has a published release without files ($(paste -sd ' ' - <<<"$published")) and no draft. Releases come from a draft that Prepare release opens. Delete that release and the tag $tag, run Prepare release, then Publish release."
+	echo "::error::$tag already has a published release ($(paste -sd ' ' - <<<"$published")) and no draft. GoReleaser uploads only into a draft, so re-running Release would create a second release and fail to publish it. If that release has its files, retry only the step that failed (such as the Homebrew formula). Otherwise delete it and the tag $tag, run Prepare release, then Publish release."
 	exit 1
 fi
 
 if [ -z "$drafts" ]; then
 	echo "::error::$tag has no draft release. Tags are pushed by Publish release, from the draft that Prepare release opens. Delete the tag $tag, run Prepare release, then Publish release."
+	exit 1
+fi
+
+title=$(awk -F '\t' '$1 == "true" { print $2 }' <<<"$mine")
+if [ "$title" != "$tag" ]; then
+	echo "::error::The draft for $tag ($drafts) is titled '$title'. GoReleaser finds the draft by its title, so it would create a second release. Rename the draft to $tag, then re-run Release."
 	exit 1
 fi
 
