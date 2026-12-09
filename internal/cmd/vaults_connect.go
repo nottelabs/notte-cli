@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"golang.org/x/term"
 
 	"github.com/nottelabs/notte-cli/internal/aac"
 	"github.com/nottelabs/notte-cli/internal/api"
@@ -35,10 +36,11 @@ var (
 	vaultDisconnectProvider string
 )
 
-// findAAC and notifyStop are swapped out in tests.
+// Listener dependencies are swapped out in tests.
 var (
-	findAAC    = aac.Find
-	notifyStop = func() (<-chan os.Signal, func()) {
+	findAAC          = aac.Find
+	listenerTerminal = saveListenerTerminal
+	notifyStop       = func() (<-chan os.Signal, func()) {
 		signals := make(chan os.Signal, 1)
 		signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 		return signals, func() { signal.Stop(signals) }
@@ -54,9 +56,9 @@ Agent Access is in alpha.
 
 Sessions you start with "notte sessions start --aac-vault" then fill login
 placeholders from your vault first (then from the session's Notte vault, if it
-has one). aac asks you to approve each request; "[a]" approves that site for 10
-minutes. The login goes from your vault to the session's browser and is masked
-there. Notte never stores a password.
+has one). aac asks you to approve each request within 30 seconds; "[a]" approves
+that site for 10 minutes. The login goes from your vault to the session's
+browser and is masked there. Notte never stores a password.
 
 This command runs "aac listen --reusable-psk" in this terminal and connects it:
 unlock your vault with /unlock and approve requests there. You connect once.
@@ -161,6 +163,24 @@ Run "notte vaults disconnect --provider bitwarden" to delete the connection.`, m
 	})
 }
 
+// saveListenerTerminal keeps AAC's interactive output (including its pairing
+// token) on the terminal, separate from the command's stdout. AAC does not
+// restore raw mode when terminated by a signal, so the wrapper restores it too.
+func saveListenerTerminal() (func(), error) {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) || !term.IsTerminal(int(os.Stderr.Fd())) {
+		return nil, fmt.Errorf("aac listen needs a terminal on stdin and stderr; run a listener separately and pass its token in %s", aacTokenEnv)
+	}
+	state, err := term.GetState(fd)
+	if err != nil {
+		return nil, fmt.Errorf("could not save terminal state: %w", err)
+	}
+	return func() {
+		_ = term.Restore(fd, state)
+		_, _ = fmt.Fprint(os.Stderr, "\x1b[?1049l\x1b[?25h")
+	}, nil
+}
+
 // startListener runs `aac listen --reusable-psk` in this terminal. Once it runs,
 // connect gets the listener's identity and connects it; then it waits for the
 // user to quit aac. When connect fails the listener is stopped.
@@ -170,8 +190,13 @@ Run "notte vaults disconnect --provider bitwarden" to delete the connection.`, m
 // listenerStopTimeout. A quit the user or such a signal asked for is not an
 // error; any other non-zero exit of aac is.
 func startListener(binary, provider string, stops <-chan os.Signal, connect func(context.Context) error) error {
+	restoreTerminal, err := listenerTerminal()
+	if err != nil {
+		return err
+	}
+	defer restoreTerminal()
 	listener := exec.Command(binary, "listen", "--reusable-psk", "--provider", provider)
-	listener.Stdin, listener.Stdout, listener.Stderr = os.Stdin, os.Stdout, os.Stderr
+	listener.Stdin, listener.Stdout, listener.Stderr = os.Stdin, os.Stderr, os.Stderr
 	if err := listener.Start(); err != nil {
 		return fmt.Errorf("could not start aac listen: %w", err)
 	}
@@ -198,7 +223,7 @@ func startListener(binary, provider string, stops <-chan os.Signal, connect func
 		case err := <-connected:
 			connected = nil
 			if err != nil {
-				// Interrupted rather than killed, so aac restores the terminal; killed after the deadline.
+				// Allow the listener to exit; kill after the deadline. The wrapper restores the terminal.
 				connectErr = err
 				stop(os.Interrupt)
 			}

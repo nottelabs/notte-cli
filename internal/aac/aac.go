@@ -4,8 +4,8 @@
 // `aac listen --reusable-psk` waits for credential requests and asks the user to
 // approve each one. A remote client pairs with it using its token:
 // `<psk hex>_<listener identity fingerprint hex>`. A reusable PSK keeps working
-// across restarts, which Notte needs: every credential lookup in a cloud session
-// pairs again from whichever API pod serves it.
+// across restarts. The first cloud fill pairs a device, and later fills use
+// that device from whichever API pod serves them.
 //
 // The token is read from aac's own files rather than from its screen: the PSK
 // from its reusable PSK store, which `aac listen --reusable-psk` loads (it takes

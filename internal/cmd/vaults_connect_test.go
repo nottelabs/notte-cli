@@ -112,8 +112,10 @@ func fakeListener(t *testing.T, listen string) string {
 		t.Fatal(err)
 	}
 	old := findAAC
+	oldTerminal := listenerTerminal
 	findAAC = func() (string, error) { return path, nil }
-	t.Cleanup(func() { findAAC = old })
+	listenerTerminal = func() (func(), error) { return func() {}, nil }
+	t.Cleanup(func() { findAAC = old; listenerTerminal = oldTerminal })
 	return path
 }
 
@@ -367,5 +369,41 @@ func TestAConnectWhoseAnswerIsLostFailsAndStopsTheListener(t *testing.T) {
 	}
 	if got := calls(); len(got) == 0 || got[len(got)-1].method != http.MethodPost {
 		t.Fatalf("an existing connection must not be deleted, got %+v", got)
+	}
+}
+
+func TestManagedListenerKeepsItsTokenOutOfJSONStdout(t *testing.T) {
+	calls := aacAPI(t, http.StatusOK)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	_ = fakeListener(t, "echo '"+testListenerToken+"'; while [ ! -f \"$HOME/quit\" ]; do sleep 0.05; done")
+	afterConnect(calls, func() { _ = os.WriteFile(filepath.Join(home, "quit"), nil, 0o600) })
+	old := outputFormat
+	outputFormat = "json"
+	t.Cleanup(func() { outputFormat = old })
+	stdout, stderr, err := runVaultCommand(t, runVaultsConnect)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid([]byte(stdout)) || strings.Contains(stdout, testListenerToken) {
+		t.Fatal("managed listener corrupted JSON stdout or exposed its token there")
+	}
+	if !strings.Contains(stderr, testListenerToken) {
+		t.Fatal("listener output did not go to terminal stderr")
+	}
+}
+
+func TestRefusedConnectRestoresTheTerminal(t *testing.T) {
+	_ = aacAPI(t, http.StatusUnprocessableEntity)
+	t.Setenv("HOME", t.TempDir())
+	_ = fakeListener(t, "trap 'exit 130' INT TERM; while true; do sleep 0.05; done")
+	restored := false
+	listenerTerminal = func() (func(), error) { return func() { restored = true }, nil }
+	_, _, err := runVaultCommand(t, runVaultsConnect)
+	if err == nil {
+		t.Fatal("expected refusal")
+	}
+	if !restored {
+		t.Fatal("terminal state was not restored after stopping AAC")
 	}
 }
