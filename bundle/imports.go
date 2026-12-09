@@ -210,10 +210,8 @@ func TopLevelBindings(s Stmt) []string {
 	if names := clauseTargets(text); len(names) > 0 {
 		return names
 	}
-	if names := walrusTargets(text); len(names) > 0 {
-		return names
-	}
-	return assignTargets(text)
+	// `A = (b := 1)` binds both.
+	return append(assignTargets(text), walrusTargets(text)...)
 }
 
 // clauseTargets covers the top-level statements that bind a name without an
@@ -400,8 +398,10 @@ func isIdentifier(s string) bool {
 	return true
 }
 
+// isIdentByte accepts every non-ASCII byte, because Python identifiers may be
+// non-ASCII (`from .café import x`) and the scanner works on UTF-8 bytes.
 func isIdentByte(c byte) bool {
-	return c == '_' ||
+	return c == '_' || c >= 0x80 ||
 		(c >= 'a' && c <= 'z') ||
 		(c >= 'A' && c <= 'Z') ||
 		(c >= '0' && c <= '9')

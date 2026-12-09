@@ -331,7 +331,12 @@ func checkCollisions(order []string, mods map[string]*module) error {
 						fmt.Sprintf("%s:%d and %s:%d both define %q", prev.path, prev.line, p, s.StartLine, b.name),
 						"rename one of them")
 				}
-				if dup && prev.path == p && prev.ident != b.ident {
+				if dup && prev.path != p {
+					// The same import as another module's: that module keeps
+					// the name, so a later rebind here is checked against it.
+					continue
+				}
+				if dup && prev.ident != b.ident {
 					// Rebinding within a module: the name no longer reliably
 					// holds the import, so treat it as defined here.
 					b.ident = ""

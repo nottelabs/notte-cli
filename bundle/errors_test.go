@@ -383,3 +383,36 @@ func TestPackageImportErrorKeepsItsCause(t *testing.T) {
 	}
 	mustContain(t, err.Error(), "package", "from .pkg.<module> import")
 }
+
+// A module sharing an import with another must not take the name over: a
+// later rebind in either module is still checked against the other.
+func TestRebindAfterSharedImportCollides(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "import json as codec\nfrom .helper import helper\nimport math as codec\n\n\ndef run():\n    return helper()\n",
+		"fn/helper.py": "import json as codec\n\n\ndef helper():\n    return codec.dumps(1)\n",
+	})
+	mustContain(t, msg, "codec", "fn/helper.py", "fn/main.py")
+}
+
+// An assignment whose value contains a walrus binds both names.
+func TestAssignmentWithWalrusCollides(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from .helper import helper\n\nVALUE = 2\n\n\ndef run():\n    return helper()\n",
+		"fn/helper.py": "if True:\n    VALUE = (other := 1)\n\n\ndef helper():\n    return VALUE\n",
+	})
+	mustContain(t, msg, "VALUE")
+}
+
+// Python identifiers may be non-ASCII, module names included.
+func TestNonASCIIModuleNameIsFlattened(t *testing.T) {
+	res, err := Bundle(mapFS(map[string]string{
+		"fn/main.py": "from .café import value\n\n\ndef run():\n    return value\n",
+		"fn/café.py": "value = 1\n",
+	}), "fn/main.py", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(res.Code, ".café") || !strings.Contains(res.Code, "value = 1") {
+		t.Fatalf("helper not inlined:\n%s", res.Code)
+	}
+}
