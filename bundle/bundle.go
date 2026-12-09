@@ -296,13 +296,12 @@ func resolve(from string, im Import) (string, error) {
 // introduces `fetch` exactly as a def would. So do names bound inside
 // module-level if/try/with/for/while blocks, which run in the module namespace
 // as much as column-zero statements do; def and class bodies are their own
-// namespaces and are skipped.
+// namespaces and are skipped, except for names they declare global, which
+// they bind in the module namespace.
+//
+// With more than one module, an absolute star import is refused: it binds
+// names that cannot be known without importing the module.
 func checkCollisions(order []string, mods map[string]*module) error {
-	type owner struct {
-		path  string
-		line  int
-		ident string // see binding.ident
-	}
 	seen := map[string]owner{}
 
 	for _, p := range order {
@@ -311,36 +310,63 @@ func checkCollisions(order []string, mods map[string]*module) error {
 		// column-zero import above everything else, so an import rebinding a
 		// name bound earlier in the same module would run first and lose.
 		local := map[string]owner{}
+		// Guards (see placement.guard) whose condition is typing's own
+		// TYPE_CHECKING, so their suite never runs.
+		inert := map[int]bool{}
 		for i, s := range m.stmts {
-			if !m.places[i].module {
-				continue
+			pl := m.places[i]
+			h, isHeader := splitHeader(s.Text)
+			var bindings []binding
+			if pl.module {
+				if isHeader && h.match && len(order) > 1 {
+					// Patterns bind names (`case VALUE:` assigns VALUE) in
+					// forms this package does not read, so a collision could
+					// go unseen.
+					return errAt(p, s.StartLine, "a module-level match statement cannot be checked for name collisions",
+						"move it into a function")
+				}
+				if im, ok := starImport(s, h, isHeader); ok && len(order) > 1 {
+					return errAt(p, s.StartLine,
+						fmt.Sprintf("'from %s import *' binds names that cannot be checked for collisions with the other bundled modules", im.Module),
+						fmt.Sprintf("import the names explicitly: from %s import <name>, ...", im.Module))
+				}
+				if pl.opensGuard {
+					inert[i+1] = isTypingFlag(typeCheckingFlag(h), local)
+				}
+				bindings = moduleBindings(s, h, isHeader)
+			}
+			for _, n := range declaredGlobals(s, h, isHeader, pl) {
+				bindings = append(bindings, binding{name: n})
 			}
 			hoisted := false
-			if !m.places[i].nested {
+			if pl.module && !pl.nested {
 				if im, ok := ParseImport(s); ok && (im.Kind == ImportAbsolute || im.Kind == ImportFrom) {
 					hoisted = true
 				}
 			}
-			h, isHeader := splitHeader(s.Text)
-			if isHeader && h.match && len(order) > 1 {
-				// Patterns bind names (`case VALUE:` assigns VALUE) in forms
-				// this package does not read, so a collision could go unseen.
-				return errAt(p, s.StartLine, "a module-level match statement cannot be checked for name collisions",
-					"move it into a function")
-			}
-			for _, b := range moduleBindings(s, h, isHeader) {
+			// A binding that never runs cannot be overtaken by a hoisted
+			// import, so it stays out of local. It still counts across
+			// modules below: a runtime lookup of annotations
+			// (typing.get_type_hints, pydantic) would find another module's
+			// definition under the name.
+			neverRuns := inert[pl.guard] || (pl.opensGuard && inert[i+1])
+			for _, b := range bindings {
 				if before, ok := local[b.name]; ok && hoisted && (b.ident == "" || before.ident != b.ident) {
 					return errAt(p, s.StartLine,
 						fmt.Sprintf("this import rebinds %q, which line %d already bound; imports are moved to the top of the bundle, so it would run first and line %d would win",
 							b.name, before.line, before.line),
 						"import it under another name, or move it above line "+fmt.Sprint(before.line))
 				}
-				if before, ok := local[b.name]; ok && before.ident != b.ident {
+				before, ok := local[b.name]
+				switch {
+				case neverRuns:
+					// Left out of local, see above.
+				case ok && before.ident != b.ident:
 					// Bound to different things in this module: no later
 					// import may be hoisted over that, even an identical one,
 					// so the name stays marked from its first conflict on.
 					local[b.name] = owner{path: p, line: before.line}
-				} else if !ok {
+				case !ok:
 					local[b.name] = owner{path: p, line: s.StartLine, ident: b.ident}
 				}
 				prev, dup := seen[b.name]
@@ -370,6 +396,74 @@ func checkCollisions(order []string, mods map[string]*module) error {
 		}
 	}
 	return nil
+}
+
+// starImport is the absolute `from x import *` a module-scope statement
+// makes, either itself or as the one-line body of a compound statement. A star
+// import in a def body is a SyntaxError, so a def's body is not searched.
+func starImport(s Stmt, h header, isHeader bool) (Import, bool) {
+	text := s.Text
+	if isHeader {
+		if h.scope {
+			return Import{}, false
+		}
+		text = h.body
+	}
+	im, ok := ParseImport(Stmt{Text: text})
+	return im, ok && im.Kind == ImportFrom && im.Star
+}
+
+// declaredGlobals are the names a `global` statement inside a def or class
+// body declares. Every assignment to such a name in that body binds it in the
+// module namespace, so it is a module binding of the module the body is in.
+// The declaration alone is counted, whether or not anything is assigned: that
+// can only over-report. At module level `global` changes nothing.
+func declaredGlobals(s Stmt, h header, isHeader bool, pl placement) []string {
+	var out []string
+	if !pl.module {
+		out = append(out, globalNames(s.Text)...)
+	}
+	if isHeader && h.body != "" && (h.scope || !pl.module) {
+		out = append(out, globalNames(h.body)...)
+	}
+	return out
+}
+
+func globalNames(text string) []string {
+	rest, ok := cutKeyword(text, "global")
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, part := range strings.Split(rest, ",") {
+		if n := strings.TrimSpace(part); isIdentifier(n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// isTypingFlag reports whether cond, as typeCheckingFlag returns it, names
+// typing's TYPE_CHECKING given what this module has bound so far. A module may
+// define its own TYPE_CHECKING, or rebind it, and then the block can run.
+// Another module binding the name differently is a collision and is refused
+// on its own.
+func isTypingFlag(cond string, local map[string]owner) bool {
+	switch cond {
+	case "TYPE_CHECKING":
+		id := local["TYPE_CHECKING"].ident
+		return id == "typing.TYPE_CHECKING" || id == "typing_extensions.TYPE_CHECKING"
+	case "typing.TYPE_CHECKING":
+		return local["typing"].ident == "typing"
+	}
+	return false
+}
+
+// owner is where a name was bound, and to what.
+type owner struct {
+	path  string
+	line  int
+	ident string // see binding.ident
 }
 
 // binding is a module-level name and, for an absolute import, what it is bound

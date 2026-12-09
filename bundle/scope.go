@@ -14,6 +14,14 @@ type placement struct {
 	// or after `header:` on the same line. Emission works on whole lines, so a
 	// nested relative import cannot be removed.
 	nested bool
+	// guard is 1 + the index of the outermost module-level
+	// `if TYPE_CHECKING:` (or `if typing.TYPE_CHECKING:`) whose suite holds
+	// the statement, or 0. Whether that condition really is typing's flag is
+	// decided by checkCollisions, which knows what the name is bound to.
+	guard int
+	// opensGuard is true for the `if TYPE_CHECKING:` header that guard
+	// points at; a one-line body after its colon is guarded too.
+	opensGuard bool
 }
 
 // place assigns a placement to every statement.
@@ -27,6 +35,7 @@ func place(stmts []Stmt) []placement {
 	type block struct {
 		indent int
 		scope  bool // a def or class body: names bound here are not module names
+		guard  int  // see placement.guard
 	}
 	var stack []block
 	out := make([]placement, len(stmts))
@@ -34,10 +43,11 @@ func place(stmts []Stmt) []placement {
 	// The one-line suite the previous statement opened or continued, if any.
 	suiteLine := -1
 	suiteScope := false
+	suiteGuard := 0
 
 	for i, s := range stmts {
 		if suiteLine >= 0 && s.StartLine == suiteLine {
-			out[i] = placement{module: !suiteScope, nested: true}
+			out[i] = placement{module: !suiteScope, nested: true, guard: suiteGuard}
 			suiteLine = s.EndLine
 			continue
 		}
@@ -47,23 +57,49 @@ func place(stmts []Stmt) []placement {
 			stack = stack[:len(stack)-1]
 		}
 		inScope := false
+		guard := 0
 		for _, b := range stack {
 			inScope = inScope || b.scope
 		}
-		out[i] = placement{module: !inScope, nested: s.Indent > 0}
+		if len(stack) > 0 {
+			guard = stack[len(stack)-1].guard
+		}
+		out[i] = placement{module: !inScope, nested: s.Indent > 0, guard: guard}
 
 		h, ok := splitHeader(s.Text)
 		if !ok {
 			continue
 		}
+		// Only the if suite: an else or elif after it is a header of its
+		// own at the same indent, which closes this block.
+		inner := guard
+		if inner == 0 && !inScope && typeCheckingFlag(h) != "" {
+			inner = i + 1
+			out[i].opensGuard = true
+		}
 		if h.body == "" {
-			stack = append(stack, block{indent: s.Indent, scope: h.scope})
+			stack = append(stack, block{indent: s.Indent, scope: h.scope, guard: inner})
 		} else {
 			suiteLine = s.EndLine
 			suiteScope = inScope || h.scope
+			suiteGuard = inner
 		}
 	}
 	return out
+}
+
+// typeCheckingFlag is the condition of an `if` header that is exactly
+// `TYPE_CHECKING` or `typing.TYPE_CHECKING`, spaces aside, or "".
+func typeCheckingFlag(h header) string {
+	rest, ok := cutKeyword(h.text, "if")
+	if !ok {
+		return ""
+	}
+	switch cond := strings.Join(strings.Fields(rest), ""); cond {
+	case "TYPE_CHECKING", "typing.TYPE_CHECKING":
+		return cond
+	}
+	return ""
 }
 
 // header is a compound statement's header split from a body that shares its

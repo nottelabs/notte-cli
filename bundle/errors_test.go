@@ -511,3 +511,116 @@ func TestWalrusAfterAQuoteInAnFStringFormatSpecIsABinding(t *testing.T) {
 	})
 	mustContain(t, msg, "status", "fn/helper.py", "fn/main.py")
 }
+
+// `global NAME` in a function makes its assignments bind the module's NAME.
+// Unbundled, helper's bump() sets helper.COUNT and main's COUNT stays 0;
+// concatenated, both are one name and run() would return 5. The declaration
+// counts at any depth of def or class, and in a one-line body.
+func TestGlobalInFunctionCollides(t *testing.T) {
+	main := "from .helper import bump\n\nCOUNT = 0\n\n\ndef run():\n    bump()\n    return COUNT\n"
+	for name, helper := range map[string]string{
+		"def":      "def bump():\n    global COUNT\n    COUNT = 5\n",
+		"nested":   "class Counter:\n    def step(self):\n        def inner():\n            global COUNT\n            COUNT = 5\n        inner()\n\n\ndef bump():\n    Counter().step()\n",
+		"one-line": "def bump(): global COUNT; COUNT = 5\n",
+		"in-block": "def bump():\n    if True:\n        global OTHER, COUNT\n        COUNT = 5\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			msg := wantErr(t, map[string]string{"fn/main.py": main, "fn/helper.py": helper})
+			mustContain(t, msg, "COUNT", "fn/helper.py", "fn/main.py")
+		})
+	}
+}
+
+// A global declared in the module that defines the name is that module's own
+// binding, so it is not a collision.
+func TestGlobalOfOwnNameIsAllowed(t *testing.T) {
+	wantOK(t, map[string]string{
+		"fn/main.py":   "from .helper import bump\n\n\ndef run():\n    return bump()\n",
+		"fn/helper.py": "COUNT = 0\n\n\ndef bump():\n    global COUNT\n    COUNT += 1\n    return COUNT\n",
+	})
+}
+
+// A global can also rebind a name another module imported: unbundled,
+// helper's reset() leaves main's json alone.
+func TestGlobalRebindingAnotherModulesImportCollides(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "import json\nfrom .helper import reset\n\n\ndef run():\n    reset()\n    return json.dumps(1)\n",
+		"fn/helper.py": "def reset():\n    global json\n    json = None\n",
+	})
+	mustContain(t, msg, "json", "fn/helper.py", "fn/main.py")
+}
+
+// An absolute star import binds names the bundler cannot know, so with more
+// than one module there is no way to check them for collisions.
+func TestAbsoluteStarImportIsRefusedWhenBundling(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"entrypoint": {
+			"fn/main.py":   "from os.path import *\nfrom .helper import helper\n\n\ndef run():\n    return join(helper(), 'x')\n",
+			"fn/helper.py": "def helper():\n    return 'a'\n",
+		},
+		"in-block": {
+			"fn/main.py":   "from .helper import helper\n\n\ndef run():\n    return helper()\n",
+			"fn/helper.py": "try:\n    from os.path import *\nexcept ImportError:\n    pass\n\n\ndef helper():\n    return join('a', 'x')\n",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			msg := wantErr(t, files)
+			want := "fn/main.py:1"
+			if name == "in-block" {
+				want = "fn/helper.py:2"
+			}
+			mustContain(t, msg, want, "os.path", "explicitly")
+		})
+	}
+}
+
+// With one module there is nothing to collide with, so a star import stays.
+func TestAbsoluteStarImportInASingleModuleIsAllowed(t *testing.T) {
+	code := wantOK(t, map[string]string{
+		"fn/main.py": "from os.path import *\n\n\ndef run():\n    return join('a', 'b')\n",
+	})
+	mustContain(t, code, "from os.path import *")
+}
+
+// A TYPE_CHECKING block never runs, so hoisting a later import of the same
+// name above it changes nothing.
+func TestTypeCheckingImportDoesNotBlockHoisting(t *testing.T) {
+	for name, src := range map[string]string{
+		"name":     "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    import math as codec\nimport json as codec\n",
+		"typing":   "import typing\n\nif typing.TYPE_CHECKING:\n    import math as codec\nimport json as codec\n",
+		"one-line": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING: import math as codec\nimport json as codec\n",
+		"nested":   "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    try:\n        import math as codec\n    except ImportError:\n        codec = None\nimport json as codec\n",
+		"before":   "import json as codec\nfrom typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    import math as codec\nimport json as codec\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			wantOK(t, map[string]string{"fn/main.py": src + "\n\ndef run():\n    return codec.dumps(1)\n"})
+		})
+	}
+}
+
+// Only the block under a TYPE_CHECKING that is typing's own is skipped: an
+// else branch runs, and a module's own TYPE_CHECKING may be true.
+func TestTypeCheckingLookalikesStillBlockHoisting(t *testing.T) {
+	for name, src := range map[string]string{
+		"else":      "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    pass\nelse:\n    codec = None\nimport json as codec\n",
+		"own-flag":  "TYPE_CHECKING = True\n\nif TYPE_CHECKING:\n    codec = None\nimport json as codec\n",
+		"rebound":   "from typing import TYPE_CHECKING\nTYPE_CHECKING = True\n\nif TYPE_CHECKING:\n    codec = None\nimport json as codec\n",
+		"condition": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING or True:\n    codec = None\nimport json as codec\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			msg := wantErr(t, map[string]string{"fn/main.py": src + "\n\ndef run():\n    return codec\n"})
+			mustContain(t, msg, "codec")
+		})
+	}
+}
+
+// The cross-module check still sees TYPE_CHECKING bindings. Skipping it would
+// let a runtime lookup of annotations (typing.get_type_hints, pydantic) find
+// another module's definition under the name.
+func TestTypeCheckingBindingsStillCollideAcrossModules(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from typing import TYPE_CHECKING\nfrom .helper import helper\n\nif TYPE_CHECKING:\n    from decimal import Decimal as Amount\n\n\ndef run() -> \"Amount\":\n    return helper()\n",
+		"fn/helper.py": "Amount = float\n\n\ndef helper():\n    return Amount(1)\n",
+	})
+	mustContain(t, msg, "Amount", "fn/helper.py", "fn/main.py")
+}
