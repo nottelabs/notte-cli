@@ -38,17 +38,24 @@ class Marionette:
                 time.sleep(0.2)
         else:
             raise RuntimeError("marionette did not start")
+        self.sock.settimeout(60)  # Firefox that stops answering fails the run
         self.buf = b""
         self.id = 0
         self.read()  # handshake
 
+    def recv(self):
+        chunk = self.sock.recv(65536)
+        if not chunk:
+            raise RuntimeError("marionette closed the connection")
+        return chunk
+
     def read(self):
         while b":" not in self.buf:
-            self.buf += self.sock.recv(65536)
+            self.buf += self.recv()
         length, rest = self.buf.split(b":", 1)
         length = int(length)
         while len(rest) < length:
-            rest += self.sock.recv(65536)
+            rest += self.recv()
         self.buf = rest[length:]
         return json.loads(rest[:length])
 
