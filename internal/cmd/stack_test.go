@@ -11,6 +11,7 @@ import (
 	"github.com/nottelabs/notte-cli/bundle"
 	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/project"
+	"github.com/nottelabs/notte-cli/internal/testutil"
 )
 
 // initInto scaffolds a stack in a temp dir by running the command's own logic,
@@ -835,5 +836,52 @@ func TestProjectFunctionBundlesSharedCode(t *testing.T) {
 	}
 	if !strings.Contains(res.Code, "def shout") || !slices.Contains(res.Sources, "_shared/text.py") {
 		t.Fatalf("shared code not bundled: sources %v", res.Sources)
+	}
+}
+
+// Text-mode status must report a broken function in a project as broken, with
+// its error and its project. It once printed every project function as "not
+// deployed" and hid the bundle error.
+func TestStatusTextShowsABrokenProjectFunction(t *testing.T) {
+	defer func() { stackEnv = "" }()
+	dir := initInto(t)
+	for rel, body := range map[string]string{
+		"functions/scrapers/project.toml":       "name = \"Scrapers\"\n",
+		"functions/scrapers/__init__.py":        "",
+		"functions/scrapers/report/__init__.py": "",
+		"functions/scrapers/report/main.py":     "from .missing import helper\n\n\ndef run() -> str:\n    return helper()\n",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("NOTTE_API_KEY", "sk-test")
+	t.Setenv("NOTTE_API_URL", "https://us-staging.notte.cc")
+	stackEnv = ""
+	orig := outputFormat
+	outputFormat = "text"
+	t.Cleanup(func() { outputFormat = orig })
+
+	var runErr error
+	stdout, stderr := testutil.CaptureOutput(func() {
+		runErr = runStackStatus(nil, nil)
+	})
+	if runErr != nil {
+		t.Fatalf("status: %v", runErr)
+	}
+	var line string
+	for _, l := range strings.Split(stdout, "\n") {
+		if strings.Contains(l, "scrapers/report") {
+			line = l
+		}
+	}
+	for _, want := range []string{"!", "missing", `(project "Scrapers")`} {
+		if !strings.Contains(line, want) {
+			t.Errorf("status line for scrapers/report should contain %q, got %q\nstdout:\n%s\nstderr:\n%s", want, line, stdout, stderr)
+		}
 	}
 }
