@@ -9,8 +9,8 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/nottelabs/notte-cli/bundle"
 	"github.com/nottelabs/notte-cli/internal/auth"
-	"github.com/nottelabs/notte-cli/internal/bundle"
 	"github.com/nottelabs/notte-cli/internal/project"
 	"github.com/nottelabs/notte-cli/internal/pyenv"
 )

@@ -11,6 +11,7 @@
 ## Tests
 
 - Unit tests: `make test`. It also runs `bundle/`, which is its own Go module so the API server can import it, so a plain `go test ./...` from the root skips it; run `cd bundle && go test ./...` for that module.
+- `go.work` joins `bundle/` to the CLI, so local builds and tests use the `bundle/` beside them. `go install …/cmd/notte@<version>` ignores `go.work` and uses the `github.com/nottelabs/notte-cli/bundle` version that the root `go.mod` requires. After a `bundle/` change the CLI needs, bump that requirement (`GOWORK=off go get github.com/nottelabs/notte-cli/bundle@<commit or bundle/vX.Y.Z tag>`), and check with `GOWORK=off go build ./cmd/notte`. Do not use a `replace` directive: `go install …@<version>` refuses a module whose `go.mod` has one.
 - Bundler changes: also run `cd bundle && NOTTE_CORPUS=<anything-api checkout>/marketplace go test -run TestRealCorpus .`. It bundles and compiles about 2,600 real function files (needs `python3`) and fails on any bundle, compile or lost-definition error.
 - Integration tests: `NOTTE_API_KEY=... NOTTE_API_URL=https://us-staging.notte.cc make test-integration`. CI runs them on every pull request into `main`.
 

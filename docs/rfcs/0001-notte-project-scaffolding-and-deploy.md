@@ -668,7 +668,7 @@ Auto-derived. `check_revision_bumps.py` and the manual `revision` field both dis
 
 *For user projects:* `test_*.py` colocated in the function dir, never bundled, run with pytest; `notte stack check --test` runs them. managed-auth's `ShippedConnectorsTest` — asserting properties of the real checked-in catalog, e.g. *"every connector still parses once inlined"* — generalizes into `notte stack check` itself and stops being something each repo hand-writes.
 
-*For the CLI itself:* the bundler is the part where a wrong answer is silent, so it ships with a golden-file suite before it ships at all — `internal/bundle/testdata/<case>/{in/,want.py}`, one directory per case, following `marketplace-catalog.ts`'s convention of naming each test after the invariant it protects. The cases that must exist on day one:
+*For the CLI itself:* the bundler is the part where a wrong answer is silent, so it ships with a golden-file suite before it ships at all — `bundle/testdata/<case>/{in/,want.py}`, one directory per case, following `marketplace-catalog.ts`'s convention of naming each test after the invariant it protects. The cases that must exist on day one:
 
 | Case | Asserts |
 |---|---|

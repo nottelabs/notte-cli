@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nottelabs/notte-cli/bundle"
 	"github.com/nottelabs/notte-cli/internal/api"
-	"github.com/nottelabs/notte-cli/internal/bundle"
 	"github.com/nottelabs/notte-cli/internal/project"
 )
 
