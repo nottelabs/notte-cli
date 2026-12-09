@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -14,6 +15,7 @@ import (
 	"github.com/nottelabs/notte-cli/internal/config"
 	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 	"github.com/nottelabs/notte-cli/internal/output"
+	"github.com/nottelabs/notte-cli/internal/telemetry"
 	"github.com/nottelabs/notte-cli/internal/update"
 )
 
@@ -67,7 +69,11 @@ func Execute() {
 		go checker.Run(ctx)
 	}
 
-	err := rootCmd.Execute()
+	if !isCompletionRequest(os.Args) {
+		telemetry.PrintNotice(os.Stderr)
+	}
+
+	executed, err := rootCmd.ExecuteC()
 
 	// Show update notification after command output
 	if checker != nil && !upgradeRan {
@@ -78,6 +84,8 @@ func Execute() {
 
 	if err != nil {
 		code, exit := classifyError(err)
+		// Queued here, sent while the error prints; Flush caps the wait.
+		telemetry.Report(telemetry.Failure{Err: err, Command: executed, Code: code, Output: outputFormat})
 		switch formatter := GetFormatter().(type) {
 		case *output.TextFormatter:
 			if isUnauthorized(err) {
@@ -89,8 +97,26 @@ func Execute() {
 			formatter.ErrorCode = code
 			formatter.PrintError(err)
 		}
+		telemetry.Flush()
 		os.Exit(exit)
 	}
+}
+
+// ReportPanic sends a panic recovered in main, with the command that was
+// running, and waits for it to be sent. The caller re-panics.
+func ReportPanic(value any) {
+	executed, _, err := rootCmd.Find(os.Args[1:])
+	if err != nil {
+		executed = nil
+	}
+	telemetry.ReportPanic(value, executed, outputFormat)
+	telemetry.Flush()
+}
+
+// isCompletionRequest reports a shell asking for completions, whose output
+// the shell reads: no notice there.
+func isCompletionRequest(args []string) bool {
+	return len(args) > 1 && (args[1] == "completion" || strings.HasPrefix(args[1], "__complete"))
 }
 
 // isUnauthorized reports errors about signing in: no saved key, a key file
