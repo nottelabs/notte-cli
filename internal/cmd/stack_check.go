@@ -45,7 +45,11 @@ func runStackCheck(cmd *cobra.Command, args []string) error {
 	if len(args) == 1 {
 		target = args[0]
 	}
-	prep, err := prepareStack(cmd, target)
+	cfg, selected, err := selectStack(target)
+	if err != nil {
+		return err
+	}
+	prep, err := prepareStack(cmd, cfg, selected)
 	if err != nil {
 		return err
 	}
@@ -72,21 +76,25 @@ type prepared struct {
 	failed    int
 }
 
-func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
+// selectStack loads the stack and the functions a target selects.
+func selectStack(target string) (*project.Config, []project.Function, error) {
 	cfg, err := loadStack()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
 	functions, err := project.Discover(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	selected, err := project.Select(functions, target)
+	selected, err := project.Select(functions, target, cfg.Project.FunctionsDir)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
+	return cfg, selected, nil
+}
 
+// prepareStack bundles and validates the selected functions of a stack.
+func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Function) (*prepared, error) {
 	// Bundling comes first because it needs nothing external. A syntax or
 	// layout problem is reported without ever touching the network.
 	unitConfig := make(map[string]project.FunctionConfig, len(selected))
@@ -95,7 +103,7 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 		if err != nil {
 			return nil, err
 		}
-		unitConfig[fn.Name] = fc
+		unitConfig[fn.ID()] = fc
 	}
 
 	fsys := os.DirFS(cfg.FunctionsPath())
@@ -105,16 +113,16 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 
 	for _, fn := range selected {
 		res, err := bundle.Bundle(fsys, fn.Entrypoint, bundle.Options{
-			Header: bundleHeader(fn.Name),
+			Header: bundleHeader(fn.ID()),
 		})
 		if err != nil {
-			results = append(results, checked{Name: fn.Name, Entrypoint: fn.Entrypoint, Problems: []string{err.Error()}})
+			results = append(results, checked{Name: fn.ID(), Entrypoint: fn.Entrypoint, Problems: []string{err.Error()}})
 			failed++
 			continue
 		}
-		artifacts[fn.Name] = res
+		artifacts[fn.ID()] = res
 		results = append(results, checked{
-			Name: fn.Name, Entrypoint: fn.Entrypoint, Sources: res.Sources,
+			Name: fn.ID(), Entrypoint: fn.Entrypoint, Sources: res.Sources,
 			SourceSHA256: res.SourceSHA256, ArtifactSHA256: res.ArtifactSHA256,
 		})
 	}
@@ -171,7 +179,7 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 
 	byName := map[string]project.Function{}
 	for _, fn := range selected {
-		byName[fn.Name] = fn
+		byName[fn.ID()] = fn
 	}
 
 	for i := range results {
@@ -180,7 +188,16 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 			continue
 		}
 		fn := byName[results[i].Name]
-		artifactPath := filepath.Join(buildDir, results[i].Name+".py")
+		// A project's artifacts go under projects/, a directory of their own:
+		// an ID's slash becomes a directory, which must never be a path an
+		// artifact outside projects (<name>.py) already uses.
+		artifactPath := filepath.Join(buildDir, filepath.FromSlash(results[i].Name)+".py")
+		if fn.Project != nil {
+			artifactPath = filepath.Join(buildDir, "projects", filepath.FromSlash(results[i].Name)+".py")
+		}
+		if err := os.MkdirAll(filepath.Dir(artifactPath), 0o755); err != nil {
+			return nil, err
+		}
 		if err := os.WriteFile(artifactPath, []byte(res.Code), 0o644); err != nil {
 			return nil, err
 		}
@@ -206,9 +223,13 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 		// that is a separate decision. Checking that a payload names
 		// parameters run() actually takes costs nothing and catches the typo
 		// that would otherwise surface as a failed invocation.
-		scenarios, err := project.LoadScenarios(cfg, path.Dir(fn.Entrypoint))
-		if err != nil {
-			return nil, err
+		// Only a directory function has its own tests/ directory. The folder
+		// around a single-file function is shared with its neighbours.
+		var scenarios []project.Scenario
+		if fn.Dir {
+			if scenarios, err = project.LoadScenarios(cfg, path.Dir(fn.Entrypoint)); err != nil {
+				return nil, err
+			}
 		}
 		results[i].Scenarios = len(scenarios)
 		for _, sc := range scenarios {
@@ -261,15 +282,17 @@ func mapDiagnostic(res *bundle.Result, d pyenv.Diagnostic) string {
 }
 
 // functionOwning maps a source path to the function whose directory contains
-// it, or "" for shared code that belongs to none.
-func functionOwning(path string, functions []project.Function, functionsDir string) string {
-	rel := strings.TrimPrefix(filepath.ToSlash(path), functionsDir+"/")
+// it, or "" for shared code that belongs to none. Returns the function's ID.
+func functionOwning(file string, functions []project.Function, functionsDir string) string {
+	rel := strings.TrimPrefix(filepath.ToSlash(file), functionsDir+"/")
 	for _, f := range functions {
-		if f.Dir && strings.HasPrefix(rel, f.Name+"/") {
-			return f.Name
+		// The entrypoint's directory, not the name: a function in a grouping
+		// folder or a project is not at the top of the tree.
+		if f.Dir && strings.HasPrefix(rel, path.Dir(f.Entrypoint)+"/") {
+			return f.ID()
 		}
 		if !f.Dir && rel == f.Entrypoint {
-			return f.Name
+			return f.ID()
 		}
 	}
 	return ""

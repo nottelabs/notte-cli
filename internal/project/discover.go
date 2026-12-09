@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -21,6 +22,35 @@ type Function struct {
 	Entrypoint string
 	// Dir reports the directory form, which can carry helpers and tests.
 	Dir bool
+	// Project is the function project the function belongs to, nil outside
+	// any. Names are unique per project, as on the server.
+	Project *Project
+}
+
+// ID names a function uniquely in the stack: its name, prefixed with its
+// project's folder when it is in one. Two projects may each have a "report".
+func (f Function) ID() string {
+	if f.Project == nil {
+		return f.Name
+	}
+	return f.Project.Dir + "/" + f.Name
+}
+
+// unitPath is the function's path under the functions directory, without
+// main.py or .py: auth/bluesky, scrapers/report, quick.
+func (f Function) unitPath() string {
+	if f.Dir {
+		return path.Dir(f.Entrypoint)
+	}
+	return strings.TrimSuffix(f.Entrypoint, ".py")
+}
+
+// projectDir is the function's project folder, "" outside any.
+func (f Function) projectDir() string {
+	if f.Project == nil {
+		return ""
+	}
+	return f.Project.Dir
 }
 
 // Entrypoint filenames. The name of the file declares what a directory is,
@@ -60,6 +90,8 @@ type Connector struct {
 	// Login and Verifier are entrypoints, in the form the bundler takes.
 	Login    string
 	Verifier string
+	// Project is the function project the connector is in, nil outside any.
+	Project *Project
 }
 
 // Entrypoints returns the connector's two roles in a stable order.
@@ -89,6 +121,11 @@ var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*$`)
 // functions/bluesky/ and functions/auth/bluesky/ both work, so a project can
 // stay flat while it is small and group when it is not, without the CLI
 // reserving a directory name or anyone migrating.
+//
+// A folder holding a project.toml is a function project: everything under it
+// belongs to that project, a <name>.py directly in it is a single-file
+// function as at the top level, and function names only need to be unique
+// within it.
 func Discover(cfg *Config) ([]Function, error) {
 	functions, _, err := DiscoverAll(cfg)
 	return functions, err
@@ -100,11 +137,21 @@ func DiscoverAll(cfg *Config) ([]Function, []Connector, error) {
 	var functions []Function
 	var connectors []Connector
 
-	if err := walkUnits(root, "", cfg, &functions, &connectors); err != nil {
+	// functions/project.toml is the settings file of a single-file function
+	// functions/project.py, which predates projects. Without one, it is a
+	// marker in the wrong place.
+	_, markerErr := os.Stat(path.Join(root, ProjectMarker))
+	_, projectPyErr := os.Stat(path.Join(root, strings.TrimSuffix(ProjectMarker, ".toml")+".py"))
+	if markerErr == nil && projectPyErr != nil {
+		return nil, nil, fmt.Errorf("%s/%s: the functions directory itself cannot be a project; put %s in a folder under it",
+			cfg.Project.FunctionsDir, ProjectMarker, ProjectMarker)
+	}
+	w := walker{root: root, cfg: cfg, functions: &functions, connectors: &connectors, projectNames: map[string]string{}}
+	if err := w.walk("", nil); err != nil {
 		return nil, nil, err
 	}
 
-	sort.Slice(functions, func(i, j int) bool { return functions[i].Name < functions[j].Name })
+	sort.Slice(functions, func(i, j int) bool { return functions[i].ID() < functions[j].ID() })
 	sort.Slice(connectors, func(i, j int) bool { return connectors[i].Name < connectors[j].Name })
 
 	if err := checkDuplicateNames(functions, connectors); err != nil {
@@ -116,14 +163,29 @@ func DiscoverAll(cfg *Config) ([]Function, []Connector, error) {
 	return functions, connectors, nil
 }
 
-// walkUnits descends until it finds a unit, then stops. A directory that is a
+type walker struct {
+	root       string
+	cfg        *Config
+	functions  *[]Function
+	connectors *[]Connector
+	// projectNames maps a lowercased project name to its folder. The API
+	// matches names ignoring case, so two folders naming one project would
+	// deploy into the same one.
+	projectNames map[string]string
+}
+
+// walk descends until it finds a unit, then stops. A directory that is a
 // function or a connector is not searched further: its subdirectories are its
 // own helpers, not more units.
-func walkUnits(root, rel string, cfg *Config, functions *[]Function, connectors *[]Connector) error {
+func (w walker) walk(rel string, proj *Project) error {
+	root, cfg, functions, connectors := w.root, w.cfg, w.functions, w.connectors
 	entries, err := os.ReadDir(path.Join(root, rel))
 	if err != nil {
 		return fmt.Errorf("read %s: %w", path.Join(cfg.Project.FunctionsDir, rel), err)
 	}
+	// A bare <name>.py is a function at the top of the tree and at the top of
+	// a project, which is a tree of its own.
+	topLevel := rel == "" || (proj != nil && rel == proj.Dir)
 
 	for _, e := range entries {
 		name := e.Name()
@@ -138,28 +200,59 @@ func walkUnits(root, rel string, cfg *Config, functions *[]Function, connectors 
 			// a unit, or loose Python inside a directory that has not been
 			// finished. Reading those as functions would make an unfinished
 			// directory look populated and deploy its helpers.
-			if rel != "" || !strings.HasSuffix(name, ".py") || IsTestFile(name) {
+			if !topLevel || !strings.HasSuffix(name, ".py") || IsTestFile(name) {
 				continue
 			}
 			stem := strings.TrimSuffix(name, ".py")
 			if err := validateName(stem); err != nil {
 				return err
 			}
-			*functions = append(*functions, Function{Name: stem, Entrypoint: child})
+			// Its settings file would be project.toml, the project's own.
+			if proj != nil && name == strings.TrimSuffix(ProjectMarker, ".toml")+".py" {
+				return fmt.Errorf("%s: a function at the top of a project cannot be named %q, whose settings file would be the project's %s; rename it",
+					child, strings.TrimSuffix(name, ".py"), ProjectMarker)
+			}
+			*functions = append(*functions, Function{Name: stem, Entrypoint: child, Project: proj})
 			continue
 		}
 
-		switch kind, err := classify(root, child); {
-		case err != nil:
+		// The marker is read first: at a project's top, login.py alone is a
+		// single-file function, not half a connector.
+		childProj, err := loadProject(root, child)
+		if err != nil {
 			return err
-		case kind == unitFunction:
+		}
+		kind := unitNone
+		if childProj == nil {
+			if kind, err = classify(root, child); err != nil {
+				return err
+			}
+		} else {
+			if isUnit(root, child) {
+				return fmt.Errorf("%s has %s but is itself a function or connector; a project is a folder of them",
+					child, ProjectMarker)
+			}
+			if proj != nil {
+				return fmt.Errorf("%s/%s is inside the project %s (%s/%s); projects cannot be nested",
+					child, ProjectMarker, proj.Name, proj.Dir, ProjectMarker)
+			}
+			key := strings.ToLower(childProj.Name)
+			if prev, dup := w.projectNames[key]; dup {
+				return fmt.Errorf("%s and %s both name the project %q; project names are unique ignoring case",
+					path.Join(prev, ProjectMarker), path.Join(child, ProjectMarker), childProj.Name)
+			}
+			w.projectNames[key] = child
+		}
+
+		switch kind {
+		case unitFunction:
 			if err := validateName(name); err != nil {
 				return err
 			}
 			*functions = append(*functions, Function{
-				Name: name, Entrypoint: path.Join(child, EntrypointName), Dir: true,
+				Name: name, Entrypoint: path.Join(child, EntrypointName), Dir: true, Project: proj,
 			})
-		case kind == unitConnector:
+		case unitConnector:
 			if err := validateName(name); err != nil {
 				return err
 			}
@@ -168,6 +261,7 @@ func walkUnits(root, rel string, cfg *Config, functions *[]Function, connectors 
 				Dir:      child,
 				Login:    path.Join(child, LoginEntrypoint),
 				Verifier: path.Join(child, VerifierEntrypoint),
+				Project:  proj,
 			})
 		default:
 			// Not a unit itself, so it may be a grouping directory. Depth
@@ -177,10 +271,14 @@ func walkUnits(root, rel string, cfg *Config, functions *[]Function, connectors 
 			// unfinished unit, and skipping it silently would deploy nothing
 			// and say nothing.
 			before := len(*functions) + len(*connectors)
-			if err := walkUnits(root, child, cfg, functions, connectors); err != nil {
+			next := proj
+			if childProj != nil {
+				next = childProj
+			}
+			if err := w.walk(child, next); err != nil {
 				return err
 			}
-			if len(*functions)+len(*connectors) == before && containsPython(root, child) {
+			if len(*functions)+len(*connectors) == before && childProj == nil && containsPython(root, child) {
 				return fmt.Errorf(
 					"%s has Python files but no %s, and no %s/%s pair — "+
 						"add an entrypoint, or rename it to _%s if it is shared code",
@@ -213,6 +311,16 @@ const (
 	unitFunction
 	unitConnector
 )
+
+// isUnit reports whether a directory has a function's or a connector's
+// entrypoints, without classify's errors for half a connector.
+func isUnit(root, rel string) bool {
+	has := func(name string) bool {
+		_, err := os.Stat(path.Join(root, rel, name))
+		return err == nil
+	}
+	return has(EntrypointName) || (has(LoginEntrypoint) && has(VerifierEntrypoint))
+}
 
 // classify decides what a directory is from the entrypoints it contains.
 //
@@ -247,26 +355,41 @@ func classify(root, rel string) (unitKind, error) {
 // checkDuplicateNames rejects two units claiming one name.
 //
 // Grouping directories make this reachable: functions/a/report/ and
-// functions/b/report/ both deploy as "report", and for connectors the name is
-// a catalog slug that is unique across every workspace.
+// functions/b/report/ both deploy as "report". A name only has to be unique
+// within its function project, as on the server, so two projects may each
+// have a "report". A connector's name is a catalog slug, unique across every
+// workspace, so connectors are also checked against each other everywhere.
 func checkDuplicateNames(functions []Function, connectors []Connector) error {
-	seen := map[string]string{}
-	claim := func(name, where string) error {
-		if prev, dup := seen[name]; dup {
+	seen := map[[2]string]string{}
+	claim := func(projectDir, name, where string) error {
+		key := [2]string{projectDir, name}
+		if prev, dup := seen[key]; dup {
+			if projectDir != "" {
+				return fmt.Errorf("%s and %s both deploy as %q in the project in %s; rename one", prev, where, name, projectDir)
+			}
 			return fmt.Errorf("%s and %s both deploy as %q; rename one", prev, where, name)
 		}
-		seen[name] = where
+		seen[key] = where
 		return nil
 	}
 	for _, f := range functions {
-		if err := claim(f.Name, f.Entrypoint); err != nil {
+		if err := claim(f.projectDir(), f.Name, f.Entrypoint); err != nil {
 			return err
 		}
 	}
+	slugs := map[string]string{}
 	for _, c := range connectors {
-		if err := claim(c.Name, c.Dir); err != nil {
+		dir := ""
+		if c.Project != nil {
+			dir = c.Project.Dir
+		}
+		if err := claim(dir, c.Name, c.Dir); err != nil {
 			return err
 		}
+		if prev, dup := slugs[c.Name]; dup {
+			return fmt.Errorf("%s and %s are both the connector %q; a connector name is unique across the catalog", prev, c.Dir, c.Name)
+		}
+		slugs[c.Name] = c.Dir
 	}
 	return nil
 }
@@ -285,8 +408,15 @@ func validateName(name string) error {
 // catalog description that silently never applies.
 func checkUnknownConfig(cfg *Config, functions []Function, connectors []Connector) error {
 	haveFn := make(map[string]bool, len(functions))
+	// The settings file each function in a project would use, by name. A name
+	// may be in several projects.
+	inProject := map[string][]string{}
 	for _, f := range functions {
-		haveFn[f.Name] = true
+		if f.Project == nil {
+			haveFn[f.Name] = true
+		} else {
+			inProject[f.Name] = append(inProject[f.Name], cfg.relative(cfg.sidecarPath(f)))
+		}
 	}
 	haveConn := make(map[string]bool, len(connectors))
 	for _, c := range connectors {
@@ -295,10 +425,23 @@ func checkUnknownConfig(cfg *Config, functions []Function, connectors []Connecto
 
 	var problems []string
 	var unknown []string
+	var projectBlocks []string
 	for name := range cfg.Functions {
-		if !haveFn[name] {
+		switch {
+		case haveFn[name]:
+		case len(inProject[name]) > 0:
+			// Names repeat across projects, so a block keyed by name alone
+			// cannot say which function it means.
+			projectBlocks = append(projectBlocks, fmt.Sprintf("[functions.%s] (move it to %s)",
+				name, strings.Join(inProject[name], " or ")))
+		default:
 			unknown = append(unknown, name)
 		}
+	}
+	sort.Strings(projectBlocks)
+	if len(projectBlocks) > 0 {
+		problems = append(problems, fmt.Sprintf("configures function(s) inside a project, which only a settings file beside the code can: %s",
+			strings.Join(projectBlocks, ", ")))
 	}
 	// Sidecars need no such check: one lives inside the unit it configures, so
 	// it cannot name a unit that does not exist.
@@ -331,19 +474,60 @@ func IsTestFile(p string) bool {
 }
 
 // Select filters functions by a target: a name, a glob, a path, or "all".
-func Select(functions []Function, target string) ([]Function, error) {
+//
+// A bare name or glob matches function names, in every project. A target with
+// a slash matches a function's ID (scrapers/report, or a glob such as
+// scrapers/*) or its path under the functions directory (auth/bluesky,
+// scrapers/report/main.py). A path may start with the functions directory
+// itself, so shell completion on the tree works.
+func Select(functions []Function, target, functionsDir string) ([]Function, error) {
 	if target == "" || target == "all" {
 		return functions, nil
 	}
-	// A path is accepted so shell completion on the tree works.
-	target = strings.TrimSuffix(strings.TrimSuffix(strings.Trim(target, "/"), "/"+EntrypointName), ".py")
-	if i := strings.LastIndex(target, "/"); i >= 0 {
-		target = target[i+1:]
+	raw := filepath.ToSlash(target)
+	// Typed as a path (a slash, or a .py file), it is a path or an ID even
+	// once cleaned: ./report.py and functions/report mean the report at the
+	// top, never every project's report.
+	isPath := strings.Contains(raw, "/") || strings.HasSuffix(raw, ".py")
+	unit := func(s string) string {
+		return strings.TrimSuffix(strings.TrimSuffix(s, "/"+EntrypointName), ".py")
+	}
+	asTyped := unit(strings.Trim(path.Clean(raw), "/"))
+	target = asTyped
+	if dir := path.Clean(filepath.ToSlash(functionsDir)); functionsDir != "" {
+		target = strings.TrimPrefix(target, dir+"/")
 	}
 
 	var out []Function
+	if isPath {
+		// Literal IDs and paths first, so a folder name such as a[1] is not
+		// read as a pattern. The target as typed may be an ID that begins
+		// with the functions directory's name; refuse rather than guess.
+		var literal, typed []Function
+		for _, f := range functions {
+			if f.ID() == target || f.unitPath() == target {
+				literal = append(literal, f)
+			}
+			if asTyped != target && f.ID() == asTyped {
+				typed = append(typed, f)
+			}
+		}
+		if len(literal) > 0 && len(typed) > 0 {
+			return nil, fmt.Errorf("%q names both %s and %s; use the other's ID or a longer path",
+				raw, typed[0].Entrypoint, literal[0].Entrypoint)
+		}
+		if out = append(literal, typed...); len(out) > 0 {
+			return out, nil
+		}
+	}
 	for _, f := range functions {
-		ok, err := path.Match(target, f.Name)
+		var ok bool
+		var err error
+		if !isPath {
+			ok, err = path.Match(target, f.Name)
+		} else if ok, err = path.Match(target, f.ID()); err == nil && !ok {
+			ok, err = path.Match(target, f.unitPath())
+		}
 		if err != nil {
 			return nil, fmt.Errorf("invalid pattern %q: %w", target, err)
 		}
@@ -354,7 +538,7 @@ func Select(functions []Function, target string) ([]Function, error) {
 	if len(out) == 0 {
 		names := make([]string, 0, len(functions))
 		for _, f := range functions {
-			names = append(names, f.Name)
+			names = append(names, f.ID())
 		}
 		return nil, fmt.Errorf("no function matches %q (have: %s)", target, strings.Join(names, ", "))
 	}

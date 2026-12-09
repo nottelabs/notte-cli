@@ -133,7 +133,7 @@ func TestSelectByNameGlobAndPath(t *testing.T) {
 		{"functions/other.py", 1},
 	}
 	for _, tc := range cases {
-		got, err := Select(fns, tc.target)
+		got, err := Select(fns, tc.target, "functions")
 		if err != nil {
 			t.Fatalf("%q: %v", tc.target, err)
 		}
@@ -144,7 +144,7 @@ func TestSelectByNameGlobAndPath(t *testing.T) {
 }
 
 func TestSelectUnknownListsWhatExists(t *testing.T) {
-	_, err := Select([]Function{{Name: "alpha"}}, "nope")
+	_, err := Select([]Function{{Name: "alpha"}}, "nope", "functions")
 	if err == nil {
 		t.Fatal("expected an error")
 	}

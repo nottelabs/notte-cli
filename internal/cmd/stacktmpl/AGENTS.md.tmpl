@@ -32,6 +32,29 @@ beside a single-file one. `notte stack new` writes one with every key
 commented out. Put a function's settings there, not in `notte.toml`: a function
 configured in both places is an error, and an unknown key is too.
 
+## Projects
+
+A folder under `functions/` that holds a `project.toml` is a Notte function
+project, the grouping the console shows and a GitHub link attaches to:
+
+```
+functions/
+  _shared/          shared by every project
+  scrapers/
+    project.toml    name = "Scrapers"   (description is optional)
+    report/
+      main.py
+```
+
+Function names only need to be unique within their project, so two projects
+may each have a `report`. Select one with its folder: `notte stack check
+scrapers/report`. A folder without `project.toml` is only a grouping folder.
+Import shared code from a project with one more `..`:
+`from ..._shared.http import fetch`.
+
+`notte stack deploy` cannot put a function in its project yet, and refuses to
+deploy functions in projects rather than deploy them in the wrong place.
+
 ## The contract
 
 - **Exactly one top-level `run()`.** Its parameters become invocation

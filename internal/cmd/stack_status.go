@@ -26,7 +26,11 @@ Offline: it bundles locally and compares hashes, and does not call the API.`,
 func init() { stackCmd.AddCommand(stackStatusCmd) }
 
 type statusRow struct {
-	Name    string   `json:"name"`
+	// Name is the function's ID: its name, prefixed with its project's folder
+	// when it is in one.
+	Name string `json:"name"`
+	// Project is the name in the function's project.toml, empty outside one.
+	Project string   `json:"project,omitempty"`
 	State   string   `json:"state"`
 	Sources []string `json:"sources"`
 	Version string   `json:"version,omitempty"`
@@ -62,8 +66,11 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 	usedBy := map[string][]string{}
 
 	for _, fn := range functions {
-		row := statusRow{Name: fn.Name}
-		res, err := bundle.Bundle(fsys, fn.Entrypoint, bundle.Options{Header: bundleHeader(fn.Name)})
+		row := statusRow{Name: fn.ID()}
+		if fn.Project != nil {
+			row.Project = fn.Project.Name
+		}
+		res, err := bundle.Bundle(fsys, fn.Entrypoint, bundle.Options{Header: bundleHeader(fn.ID())})
 		if err != nil {
 			row.State, row.Problem = "broken", err.Error()
 			rows = append(rows, row)
@@ -71,7 +78,7 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 		}
 		row.Sources = res.Sources
 		for _, src := range res.Sources {
-			usedBy[src] = append(usedBy[src], fn.Name)
+			usedBy[src] = append(usedBy[src], fn.ID())
 		}
 
 		state, known := lock.State(fn.Entrypoint, env)
@@ -110,16 +117,21 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 
 	PrintInfo(fmt.Sprintf("environment: %s\n", env))
 	for _, r := range rows {
+		var line string
 		switch r.State {
 		case "up to date":
-			PrintInfo(fmt.Sprintf("  ✓ %-24s %s", r.Name, r.Version))
+			line = fmt.Sprintf("  ✓ %-24s %s", r.Name, r.Version)
 		case "drifted":
-			PrintInfo(fmt.Sprintf("  ✗ %-24s drifted from %s", r.Name, r.Version))
+			line = fmt.Sprintf("  ✗ %-24s drifted from %s", r.Name, r.Version)
 		case "not deployed":
-			PrintInfo(fmt.Sprintf("  + %-24s not deployed to %s", r.Name, env))
+			line = fmt.Sprintf("  + %-24s not deployed to %s", r.Name, env)
 		default:
-			PrintInfo(fmt.Sprintf("  ! %-24s %s", r.Name, r.Problem))
+			line = fmt.Sprintf("  ! %-24s %s", r.Name, r.Problem)
 		}
+		if r.Project != "" {
+			line += fmt.Sprintf(" (project %q)", r.Project)
+		}
+		PrintInfo(line)
 	}
 	for _, path := range orphaned {
 		PrintInfo(fmt.Sprintf("  ? %-24s in the lockfile but not on disk (renamed or removed)", path))

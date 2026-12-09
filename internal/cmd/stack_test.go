@@ -4,12 +4,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/nottelabs/notte-cli/bundle"
 	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/project"
+	"github.com/nottelabs/notte-cli/internal/testutil"
 )
 
 // initInto scaffolds a stack in a temp dir by running the command's own logic,
@@ -748,5 +750,138 @@ func TestNewWritesACommentedSettingsFile(t *testing.T) {
 	}
 	if fc.Source != "" {
 		t.Fatalf("a commented-out file must not count as configuration, got source %q", fc.Source)
+	}
+}
+
+// A function in a project cannot be put in its project through the API yet, so
+// deploy refuses it before uploading anything and names what is missing.
+func TestDeployRefusesFunctionsInProjects(t *testing.T) {
+	scrapers := &project.Project{Dir: "scrapers", ProjectConfig: project.ProjectConfig{Name: "Scrapers"}}
+	outside := project.Function{Name: "hello", Entrypoint: "hello/main.py", Dir: true}
+	inside := project.Function{Name: "report", Entrypoint: "scrapers/report/main.py", Dir: true, Project: scrapers}
+
+	if err := refuseProjectDeploys([]project.Function{outside}, "src/jobs"); err != nil {
+		t.Fatalf("functions outside projects deploy as before: %v", err)
+	}
+	err := refuseProjectDeploys([]project.Function{outside, inside}, "src/jobs")
+	if err == nil {
+		t.Fatal("a function in a project must not be deployed")
+	}
+	for _, want := range []string{"scrapers/report", `"Scrapers"`, "nothing was uploaded", "/functions/projects", "project_id", "notte stack deploy src/jobs/<name>"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error should mention %q:\n%v", want, err)
+		}
+	}
+}
+
+// Diagnostics are attributed by directory, so a function in a project or a
+// grouping folder owns its own files rather than being reported as shared.
+func TestFunctionOwningFindsNestedFunctions(t *testing.T) {
+	scrapers := &project.Project{Dir: "scrapers", ProjectConfig: project.ProjectConfig{Name: "Scrapers"}}
+	functions := []project.Function{
+		{Name: "report", Entrypoint: "scrapers/report/main.py", Dir: true, Project: scrapers},
+		{Name: "report", Entrypoint: "report/main.py", Dir: true},
+		{Name: "bluesky", Entrypoint: "auth/bluesky/main.py", Dir: true},
+		{Name: "quick", Entrypoint: "scrapers/quick.py", Project: scrapers},
+	}
+	for file, want := range map[string]string{
+		"functions/scrapers/report/parse.py": "scrapers/report",
+		"functions/report/parse.py":          "report",
+		"functions/auth/bluesky/x.py":        "bluesky",
+		"functions/scrapers/quick.py":        "scrapers/quick",
+		"functions/_shared/http.py":          "",
+	} {
+		if got := functionOwning(file, functions, "functions"); got != want {
+			t.Errorf("%s: owner %q, want %q", file, got, want)
+		}
+	}
+}
+
+// functions/_shared stays importable from inside a project, one level deeper.
+func TestProjectFunctionBundlesSharedCode(t *testing.T) {
+	dir := initInto(t)
+	for rel, body := range map[string]string{
+		"functions/_shared/text.py":             "def shout(s: str) -> str:\n    return s.upper()\n",
+		"functions/scrapers/project.toml":       "name = \"Scrapers\"\n",
+		"functions/scrapers/__init__.py":        "",
+		"functions/scrapers/report/__init__.py": "",
+		"functions/scrapers/report/main.py":     "from ..._shared.text import shout\n\n\ndef run(name: str = \"x\") -> str:\n    return shout(name)\n",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	functions, err := project.Discover(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := project.Select(functions, "scrapers/report", cfg.Project.FunctionsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(selected) != 1 || selected[0].ID() != "scrapers/report" || selected[0].Project == nil {
+		t.Fatalf("expected the project's report, got %+v", selected)
+	}
+	res, err := bundle.Bundle(os.DirFS(cfg.FunctionsPath()), selected[0].Entrypoint, bundle.Options{})
+	if err != nil {
+		t.Fatalf("bundle: %v", err)
+	}
+	if !strings.Contains(res.Code, "def shout") || !slices.Contains(res.Sources, "_shared/text.py") {
+		t.Fatalf("shared code not bundled: sources %v", res.Sources)
+	}
+}
+
+// Text-mode status must report a broken function in a project as broken, with
+// its error and its project. It once printed every project function as "not
+// deployed" and hid the bundle error.
+func TestStatusTextShowsABrokenProjectFunction(t *testing.T) {
+	defer func() { stackEnv = "" }()
+	dir := initInto(t)
+	for rel, body := range map[string]string{
+		"functions/scrapers/project.toml":       "name = \"Scrapers\"\n",
+		"functions/scrapers/__init__.py":        "",
+		"functions/scrapers/report/__init__.py": "",
+		"functions/scrapers/report/main.py":     "from .missing import helper\n\n\ndef run() -> str:\n    return helper()\n",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("NOTTE_API_KEY", "sk-test")
+	t.Setenv("NOTTE_API_URL", "https://us-staging.notte.cc")
+	stackEnv = ""
+	orig := outputFormat
+	outputFormat = "text"
+	t.Cleanup(func() { outputFormat = orig })
+
+	var runErr error
+	stdout, stderr := testutil.CaptureOutput(func() {
+		runErr = runStackStatus(nil, nil)
+	})
+	if runErr != nil {
+		t.Fatalf("status: %v", runErr)
+	}
+	var line string
+	for _, l := range strings.Split(stdout, "\n") {
+		if strings.Contains(l, "scrapers/report") {
+			line = l
+		}
+	}
+	for _, want := range []string{"!", "missing", `(project "Scrapers")`} {
+		if !strings.Contains(line, want) {
+			t.Errorf("status line for scrapers/report should contain %q, got %q\nstdout:\n%s\nstderr:\n%s", want, line, stdout, stderr)
+		}
 	}
 }

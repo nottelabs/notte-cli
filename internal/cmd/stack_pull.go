@@ -77,9 +77,13 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	// Only functions outside projects can be matched by name: the listing
+	// says nothing about projects, and names repeat across them.
 	localByName := map[string]project.Function{}
 	for _, f := range local {
-		localByName[f.Name] = f
+		if f.Project == nil {
+			localByName[f.Name] = f
+		}
 	}
 
 	names := assignNames(remote)
@@ -142,8 +146,8 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 		remoteNames[names[fn.FunctionId]] = true
 	}
 	for _, f := range local {
-		if !remoteNames[f.Name] {
-			notDeployed = append(notDeployed, f.Name)
+		if f.Project != nil || !remoteNames[f.Name] {
+			notDeployed = append(notDeployed, f.ID())
 		}
 	}
 	for name := range failures {

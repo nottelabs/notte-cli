@@ -58,9 +58,22 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	if len(args) == 1 {
 		target = args[0]
 	}
+	// A function in a project cannot be deployed at all yet. Said before
+	// validation, which needs credentials and tools that could fail first and
+	// hide the reason.
+	// The same selection is then validated and deployed, so nothing the
+	// refusal did not see can be uploaded.
+	cfg, selected, err := selectStack(target)
+	if err != nil {
+		return err
+	}
+	if err := refuseProjectDeploys(selected, cfg.Project.FunctionsDir); err != nil {
+		return err
+	}
+
 	// Validation runs first and in full. Uploading code that check would have
 	// rejected just moves the failure somewhere more expensive.
-	prep, err := prepareStack(cmd, target)
+	prep, err := prepareStack(cmd, cfg, selected)
 	if err != nil {
 		return err
 	}
@@ -89,10 +102,10 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	var writes []plannedWrite
 	var unchanged []string
 	for _, fn := range prep.selected {
-		art := prep.artifacts[fn.Name]
+		art := prep.artifacts[fn.ID()]
 		state, known := lock.State(fn.Entrypoint, env)
 		if known && state.SourceSHA256 == art.SourceSHA256 {
-			unchanged = append(unchanged, fn.Name)
+			unchanged = append(unchanged, fn.ID())
 			continue
 		}
 
@@ -101,7 +114,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 			// Nothing in the lock, but a function of this name upstream. The
 			// API has no unique constraint on name, so creating would silently
 			// make a second one while callers keep the id of the first.
-			if id, clash := remote[deployName(prep.config[fn.Name], fn.Name)]; clash && !stackDeployForceCreate {
+			if id, clash := remote[deployName(prep.config[fn.ID()], fn.Name)]; clash && !stackDeployForceCreate {
 				return fmt.Errorf(
 					"%q already exists in %s but is not in %s, so deploying would create a duplicate.\n"+
 						"  adopt the existing one:  notte stack pull --env %s\n"+
@@ -131,7 +144,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	deployed := make([]map[string]any, 0, len(writes))
 	var refused int
 	for _, w := range writes {
-		fc := prep.config[w.fn.Name]
+		fc := prep.config[w.fn.ID()]
 		result, err := uploadFunction(ctx, client, fc, w)
 		if err != nil {
 			// Record nothing: the write did not land.
@@ -274,6 +287,36 @@ func confirmDeploy(in io.Reader, out io.Writer, env string) (bool, error) {
 	}
 	response = strings.TrimSpace(strings.ToLower(response))
 	return response == "y" || response == "yes", nil
+}
+
+// missingProjectAPI is what the API lacks before deploy can put a function in
+// its function project.
+const missingProjectAPI = `  The Notte API has no route an API key can use to list or create function
+  projects, or to put a function in one: the console manages projects with a
+  signed-in session, and POST /functions never sets a project. Missing:
+    GET  /functions/projects       list the workspace's projects (id, name)
+    POST /functions/projects       create one ({name}; projects have no description yet)
+    project_id on POST /functions and PATCH /functions/{id}, and in GET /functions`
+
+// refuseProjectDeploys stops a deploy that includes functions in a function
+// project, before anything is uploaded. Deploying them outside their project
+// would leave them in the wrong place in the console and, since names are
+// only unique per project, could collide with another project's function.
+func refuseProjectDeploys(selected []project.Function, functionsDir string) error {
+	var inProjects []string
+	for _, fn := range selected {
+		if fn.Project != nil {
+			inProjects = append(inProjects, fmt.Sprintf("%s (project %q, %s/%s)",
+				fn.ID(), fn.Project.Name, fn.Project.Dir, project.ProjectMarker))
+		}
+	}
+	if len(inProjects) == 0 {
+		return nil
+	}
+	return fmt.Errorf("cannot deploy functions in a function project yet, so nothing was uploaded:\n    %s\n%s\n"+
+		"  Select only functions outside projects, by path when a project has the same name:\n"+
+		"    notte stack deploy %s/<name>",
+		strings.Join(inProjects, "\n    "), missingProjectAPI, functionsDir)
 }
 
 // deployName is the name a function carries upstream.
