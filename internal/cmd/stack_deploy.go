@@ -282,10 +282,10 @@ func confirmDeploy(in io.Reader, out io.Writer, env string) (bool, error) {
 // missingProjectAPI is what the API lacks before deploy can put a function in
 // its function project.
 const missingProjectAPI = `  The Notte API has no route an API key can use to list or create function
-  projects, or to put a function in one: the console does it through Supabase
-  with a signed-in session, and POST /functions never sets project_id. Missing:
+  projects, or to put a function in one: the console manages projects with a
+  signed-in session, and POST /functions never sets a project. Missing:
     GET  /functions/projects       list the workspace's projects (id, name)
-    POST /functions/projects       create one ({name}; function_projects has no description yet)
+    POST /functions/projects       create one ({name}; projects have no description yet)
     project_id on POST /functions and PATCH /functions/{id}, and in GET /functions`
 
 // refuseProjectDeploys stops a deploy that includes functions in a function
