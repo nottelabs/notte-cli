@@ -2,7 +2,6 @@ package cmd
 
 import (
 	"bufio"
-	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -13,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	"github.com/nottelabs/notte-cli/internal/project"
 )
 
 var stackSecretsCmd = &cobra.Command{
@@ -23,8 +23,12 @@ var stackSecretsCmd = &cobra.Command{
 var stackSecretsDiffCmd = &cobra.Command{
 	Use:   "diff",
 	Short: "Report required secrets that are not configured",
-	Long: `List every secret the deployed functions declare and show which are
-missing from this environment.
+	Long: `List every secret this stack's deployed functions declare and show which
+are missing from this environment.
+
+Only the functions notte.lock.json records for the environment are compared.
+Other functions in the account are not this stack's, so a secret one of them
+lacks never fails the diff.
 
 What a function requires is computed server-side at upload, by scanning for
 os.environ reads plus any NOTTE_REQUIRED_SECRETS constant — so this reflects
@@ -52,29 +56,73 @@ func init() {
 	stackSecretsCmd.AddCommand(stackSecretsPushCmd)
 }
 
-// requiredSecrets is the union of what every deployed function declares.
-func requiredSecrets(ctx context.Context, client *api.NotteClient) (map[string][]string, error) {
-	functions, err := listAllFunctions(ctx, client)
+// stackScope is the part of the account secrets diff looks at: the functions
+// this stack deployed to one environment.
+type stackScope struct {
+	// deployed maps each function id the lockfile records for the environment
+	// to the stack's name for that function.
+	deployed map[string]string
+	// notDeployed are discovered functions with no id in the environment.
+	// What a function requires is computed at upload, so it is not known yet.
+	notDeployed []string
+}
+
+func loadStackScope(cfg *project.Config, env string) (*stackScope, error) {
+	lock, err := project.LoadLock(cfg.Root)
 	if err != nil {
 		return nil, err
 	}
-	byName := map[string][]string{}
+	functions, err := project.Discover(cfg)
+	if err != nil {
+		return nil, err
+	}
+	scope := &stackScope{deployed: map[string]string{}}
 	for _, fn := range functions {
+		state, ok := lock.State(fn.Entrypoint, env)
+		if !ok || state.FunctionID == "" {
+			scope.notDeployed = append(scope.notDeployed, fn.ID())
+			continue
+		}
+		scope.deployed[state.FunctionID] = fn.ID()
+	}
+	sort.Strings(scope.notDeployed)
+	return scope, nil
+}
+
+// requiredSecrets maps each secret the stack's deployed functions declare to
+// the functions that declare it.
+//
+// Every other function in the listing is skipped. On a shared account those
+// belong to someone else, and a secret one of them lacks is not this stack's
+// to set, so counting it made diff fail for every user of the account.
+// notFound names functions the lockfile records but the listing lacks.
+func requiredSecrets(functions []api.FunctionListItemResponse, deployed map[string]string) (map[string][]string, []string) {
+	byName := map[string][]string{}
+	listed := map[string]bool{}
+	for _, fn := range functions {
+		name, ours := deployed[fn.FunctionId]
+		if !ours {
+			continue
+		}
+		listed[fn.FunctionId] = true
 		if fn.RequiredSecrets == nil {
 			continue
 		}
 		for _, secret := range *fn.RequiredSecrets {
-			name := "?"
-			if fn.Name != nil {
-				name = *fn.Name
-			}
 			byName[secret] = append(byName[secret], name)
 		}
 	}
 	for secret := range byName {
 		sort.Strings(byName[secret])
 	}
-	return byName, nil
+	var notFound []string
+	for id, name := range deployed {
+		if !listed[id] {
+			notFound = append(notFound, name)
+		}
+	}
+	sort.Strings(notFound)
+	return byName, notFound
 }
 
 func runStackSecretsDiff(cmd *cobra.Command, args []string) error {
@@ -86,14 +134,19 @@ func runStackSecretsDiff(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	scope, err := loadStackScope(cfg, dest.Env)
+	if err != nil {
+		return err
+	}
 	client := dest.client
 	ctx, cancel := GetContextWithTimeout(cmd.Context())
 	defer cancel()
 
-	required, err := requiredSecrets(ctx, client)
+	functions, err := listAllFunctions(ctx, client)
 	if err != nil {
 		return err
 	}
+	required, notFound := requiredSecrets(functions, scope.deployed)
 	configured, err := configuredSecretNames(ctx, client)
 	if err != nil {
 		return err
@@ -107,8 +160,9 @@ func runStackSecretsDiff(cmd *cobra.Command, args []string) error {
 			missing = append(missing, secret)
 		}
 	}
-	// Configured but required by nothing. Reported, never deleted: a secret
-	// may exist for a function that has not been deployed yet.
+	// Configured but required by no function in this stack. Reported, never
+	// deleted: a secret may exist for a function that has not been deployed
+	// yet, or for another stack on the same account.
 	var extra []string
 	for name := range configured {
 		if _, needed := required[name]; !needed {
@@ -122,6 +176,7 @@ func runStackSecretsDiff(cmd *cobra.Command, args []string) error {
 	if IsJSONOutput() {
 		return GetFormatter().Print(map[string]any{
 			"env": dest.Env, "missing": missing, "satisfied": satisfied, "unused": extra,
+			"not_deployed": scope.notDeployed, "not_found": notFound,
 		})
 	}
 	for _, s := range missing {
@@ -131,10 +186,16 @@ func runStackSecretsDiff(cmd *cobra.Command, args []string) error {
 		PrintInfo(fmt.Sprintf("  ✓ %-28s required by %s", s, strings.Join(required[s], ", ")))
 	}
 	for _, s := range extra {
-		PrintInfo(fmt.Sprintf("  · %-28s set but required by no deployed function", s))
+		PrintInfo(fmt.Sprintf("  · %-28s set but required by no function in this stack", s))
+	}
+	for _, name := range scope.notDeployed {
+		PrintInfo(fmt.Sprintf("  + %-28s not deployed to %s, so its secrets are not known yet", name, dest.Env))
+	}
+	for _, name := range notFound {
+		PrintInfo(fmt.Sprintf("  ? %-28s in %s but not found in %s", name, project.LockName, dest.Env))
 	}
 	if len(missing) == 0 && len(satisfied) == 0 && len(extra) == 0 {
-		PrintInfo("no function declares a secret, and none are configured")
+		PrintInfo("no function in this stack declares a secret, and none are configured")
 	}
 	if len(missing) > 0 {
 		return fmt.Errorf("%d required secret(s) are not configured", len(missing))

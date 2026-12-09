@@ -326,6 +326,29 @@ def run() -> Response:
 		t.Fatalf("redeploy: %s", result.Stdout)
 	}
 
+	// A function in the same account that is not in the stack, requiring a
+	// secret nobody sets. On a shared account that is someone else's, and diff
+	// must not count it.
+	otherSecret := "STACK_IT_OTHER_" + strings.ToUpper(suffix)
+	otherFile := filepath.Join(t.TempDir(), "other.py")
+	writeFile(t, otherFile, fmt.Sprintf(`from notte_sdk.types import os
+
+
+def run() -> bool:
+    return bool(os.environ["%s"])
+`, otherSecret))
+	result = runCLI(t, "functions", "create", "--file", otherFile, "--name", fnName+"_unrelated")
+	requireSuccess(t, result)
+	var unrelated struct {
+		FunctionID      string   `json:"function_id"`
+		RequiredSecrets []string `json:"required_secrets"`
+	}
+	decodeStack(t, result, &unrelated)
+	t.Cleanup(func() { cleanupFunction(t, unrelated.FunctionID) })
+	if !slices.Contains(unrelated.RequiredSecrets, otherSecret) {
+		t.Fatalf("the unrelated function should require %s: %s", otherSecret, result.Stdout)
+	}
+
 	// secrets diff, then push, then diff again
 	var diff struct {
 		Missing   []string `json:"missing"`
@@ -336,6 +359,9 @@ def run() -> Response:
 	decodeStack(t, result, &diff)
 	if !slices.Contains(diff.Missing, secretName) {
 		t.Fatalf("secrets diff should report %s as missing: %s", secretName, result.Stdout)
+	}
+	if slices.Contains(diff.Missing, otherSecret) {
+		t.Fatalf("secrets diff counted a function outside the stack: %s", result.Stdout)
 	}
 
 	envFile := filepath.Join(t.TempDir(), "secrets.env")
@@ -356,6 +382,13 @@ def run() -> Response:
 	decodeStack(t, result, &diff)
 	if !slices.Contains(diff.Satisfied, secretName) || slices.Contains(diff.Missing, secretName) {
 		t.Fatalf("secrets diff after push: %s", result.Stdout)
+	}
+	// Every secret the stack needs is set, so diff passes as a user runs it,
+	// in text mode, where a missing secret is a non-zero exit.
+	result = runStack(t, bin, dir, 2*time.Minute, "-o", "text", "stack", "secrets", "diff")
+	requireSuccess(t, result)
+	if strings.Contains(result.Stdout+result.Stderr, otherSecret) {
+		t.Fatalf("secrets diff reported a function outside the stack:\n%s%s", result.Stdout, result.Stderr)
 	}
 
 	// pull: a second checkout adopts the deployed function under the same id.
