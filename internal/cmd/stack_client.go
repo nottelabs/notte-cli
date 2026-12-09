@@ -114,6 +114,13 @@ func resolveStackTarget(cfg *project.Config) (*stackTarget, error) {
 		apiKey = key
 	}
 
+	// The key came from the project file or the keyring, not from an explicit
+	// NOTTE_API_KEY, so it gets the guard every saved key gets: no plain HTTP
+	// to another machine.
+	if err := auth.CheckSavedKeyURL(resolved.APIURL); err != nil {
+		return nil, err
+	}
+
 	var opts []api.NotteClientOption
 	if origin := os.Getenv(config.EnvRequestOrigin); origin != "" {
 		opts = append(opts, api.WithRequestOrigin(origin))

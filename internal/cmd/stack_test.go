@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/nottelabs/notte-cli/bundle"
 	"github.com/nottelabs/notte-cli/internal/api"
+	"github.com/nottelabs/notte-cli/internal/auth"
 	"github.com/nottelabs/notte-cli/internal/project"
 	"github.com/nottelabs/notte-cli/internal/testutil"
 )
@@ -882,6 +884,40 @@ func TestStatusTextShowsABrokenProjectFunction(t *testing.T) {
 	for _, want := range []string{"!", "missing", `(project "Scrapers")`} {
 		if !strings.Contains(line, want) {
 			t.Errorf("status line for scrapers/report should contain %q, got %q\nstdout:\n%s\nstderr:\n%s", want, line, stdout, stderr)
+		}
+	}
+}
+
+// A declared environment's key comes from the project file or the keyring,
+// never from an explicit NOTTE_API_KEY, so it gets the same guard as any saved
+// key: no plain HTTP to another machine. Loopback stays allowed.
+func TestDeclaredEnvironmentRefusesPlainHTTPToARemoteHost(t *testing.T) {
+	defer func() { stackEnv = "" }()
+	for _, tc := range []struct {
+		url    string
+		refuse bool
+	}{
+		{"http://functions.example.com", true},
+		{"http://localhost:8000", false},
+		{"https://functions.example.com", false},
+	} {
+		dir := writeStack(t, map[string]string{
+			"notte.toml":                  "[project]\nname = \"demo\"\n\n[env.custom]\napi_url = \"" + tc.url + "\"\napi_key = \"sk-inline\"\n",
+			"functions/__init__.py":       "",
+			"functions/hello/__init__.py": "",
+			"functions/hello/main.py":     "def run():\n    return 1\n",
+		})
+		cfg, err := project.Load(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		stackEnv = "custom"
+		_, err = resolveStackTarget(cfg)
+		if tc.refuse && !errors.Is(err, auth.ErrInsecureAPIURL) {
+			t.Errorf("%s: want ErrInsecureAPIURL, got %v", tc.url, err)
+		}
+		if !tc.refuse && err != nil {
+			t.Errorf("%s: want no error, got %v", tc.url, err)
 		}
 	}
 }
