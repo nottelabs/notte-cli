@@ -1,0 +1,32 @@
+{
+  "assets": [
+    {
+      "name": "checksums.txt"
+    },
+    {
+      "name": "notte-cli_0.0.93_darwin_amd64.tar.gz"
+    },
+    {
+      "name": "notte-cli_0.0.93_darwin_arm64.tar.gz"
+    },
+    {
+      "name": "notte-cli_0.0.93_linux_amd64.tar.gz"
+    },
+    {
+      "name": "notte-cli_0.0.93_linux_arm64.tar.gz"
+    },
+    {
+      "name": "notte-cli_0.0.93_windows_amd64.zip"
+    },
+    {
+      "name": "notte-cli_0.0.93_windows_arm64.zip"
+    }
+  ],
+  "draft": false,
+  "html_url": "https://github.com/nottelabs/notte-cli/releases/tag/v0.0.93",
+  "id": 474819437,
+  "name": "v0.0.93",
+  "prerelease": false,
+  "tag_name": "v0.0.93",
+  "target_commitish": "cbd7519ea86e887e92d7d991c74eab15fb696d2c"
+}
