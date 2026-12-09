@@ -94,6 +94,10 @@ skip PUT /profiles/{profile_id}/session-config # saved profile session settings 
 skip DELETE /profiles/{profile_id}/session-config # saved profile session settings are not yet exposed by the CLI
 skip POST /managed-checkout/runs # managed checkout runs are not yet exposed by the CLI
 skip GET /managed-checkout/runs/{run_id} # managed checkout runs are not yet exposed by the CLI
+skip GET /session-tag-limits # per-tag session limits are not yet exposed by the CLI
+skip POST /session-tag-limits # per-tag session limits are not yet exposed by the CLI
+skip PATCH /session-tag-limits/{rule_id} # per-tag session limits are not yet exposed by the CLI
+skip DELETE /session-tag-limits/{rule_id} # per-tag session limits are not yet exposed by the CLI
 
 # --- Data APIs not yet exposed by the CLI ------------------------------------
 skip GET /data # Data API commands are not yet exposed by the CLI
