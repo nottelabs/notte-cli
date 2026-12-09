@@ -599,7 +599,8 @@ func TestTypeCheckingImportDoesNotBlockHoisting(t *testing.T) {
 }
 
 // Only the block under a TYPE_CHECKING that is typing's own is skipped: an
-// else branch runs, and a module's own TYPE_CHECKING may be true.
+// else branch runs, and a module's own TYPE_CHECKING may be true. Code that
+// sets the flag, or a star import that may rebind it, keeps the block counted.
 func TestTypeCheckingLookalikesStillBlockHoisting(t *testing.T) {
 	for name, src := range map[string]string{
 		"else":      "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    pass\nelse:\n    codec = None\nimport json as codec\n",
@@ -607,6 +608,7 @@ func TestTypeCheckingLookalikesStillBlockHoisting(t *testing.T) {
 		"rebound":   "from typing import TYPE_CHECKING\nTYPE_CHECKING = True\n\nif TYPE_CHECKING:\n    codec = None\nimport json as codec\n",
 		"condition": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING or True:\n    codec = None\nimport json as codec\n",
 		"mutated":   "import typing\ntyping.TYPE_CHECKING = True\n\nif typing.TYPE_CHECKING:\n    codec = None\nimport json as codec\n",
+		"star":      "import typing\nif True:\n    from flags import *\n\nif typing.TYPE_CHECKING:\n    codec = None\nimport json as codec\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			msg := wantErr(t, map[string]string{"fn/main.py": src + "\n\ndef run():\n    return codec\n"})

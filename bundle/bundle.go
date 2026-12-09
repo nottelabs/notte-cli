@@ -461,21 +461,28 @@ func isTypingFlag(cond string, local map[string]owner) bool {
 }
 
 // touchesTypeChecking reports whether any bundled module mentions
-// TYPE_CHECKING other than in an import or as the exact condition of an `if`.
-// Such code may set typing's flag (`typing.TYPE_CHECKING = True`, or setattr
-// with the name in a string), and then a guarded block runs. Any other mention
-// is treated the same way: it only costs the hoisting exemption.
+// TYPE_CHECKING other than in an import or as the exact condition of an `if`,
+// or has a star import. Such code may set typing's flag
+// (`typing.TYPE_CHECKING = True`, or setattr with the name in a string), or
+// rebind TYPE_CHECKING or typing unseen, and then a guarded block runs. Any
+// other mention is treated the same way: it only costs the hoisting exemption.
 func touchesTypeChecking(order []string, mods map[string]*module) bool {
 	for _, p := range order {
 		for _, s := range mods[p].stmts {
 			text := s.Text
-			if h, ok := splitHeader(text); ok && typeCheckingFlag(h) != "" {
-				text = h.body
+			if h, ok := splitHeader(text); ok {
+				if im, ok := ParseImport(Stmt{Text: h.body}); ok && im.Star {
+					return true
+				}
+				if typeCheckingFlag(h) != "" {
+					text = h.body
+				}
 			}
-			if !strings.Contains(text, "TYPE_CHECKING") {
-				continue
+			im, isImport := ParseImport(Stmt{Text: text})
+			if isImport && im.Star {
+				return true
 			}
-			if _, ok := ParseImport(Stmt{Text: text}); !ok {
+			if !isImport && strings.Contains(text, "TYPE_CHECKING") {
 				return true
 			}
 		}
