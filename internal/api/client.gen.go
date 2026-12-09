@@ -5952,6 +5952,47 @@ type SessionStepsResponse struct {
 	Steps []map[string]interface{} `json:"steps"`
 }
 
+// SessionTagLimit defines model for SessionTagLimit.
+type SessionTagLimit struct {
+	CreatedAt FlexibleTime `json:"created_at"`
+
+	// Id The rule's id.
+	Id string `json:"id"`
+
+	// Key The tag key the rule applies to.
+	Key string `json:"key"`
+
+	// MaxActiveSessions Most live sessions each matching tag value may hold.
+	MaxActiveSessions int          `json:"max_active_sessions"`
+	UpdatedAt         FlexibleTime `json:"updated_at"`
+
+	// Value The one tag value the rule applies to, overriding the key's rule; null for every value of the key.
+	Value *string `json:"value,omitempty"`
+}
+
+// SessionTagLimitCreateRequest defines model for SessionTagLimitCreateRequest.
+type SessionTagLimitCreateRequest struct {
+	// Key The tag key, as sessions set it.
+	Key string `json:"key"`
+
+	// MaxActiveSessions Most active or authenticating sessions one tag value may hold. 0 refuses every start with it.
+	MaxActiveSessions int `json:"max_active_sessions"`
+
+	// Value Limit only this value of the key, overriding the key's rule. Omit for every value.
+	Value *string `json:"value,omitempty"`
+}
+
+// SessionTagLimitList defines model for SessionTagLimitList.
+type SessionTagLimitList struct {
+	Items []SessionTagLimit `json:"items"`
+}
+
+// SessionTagLimitUpdateRequest defines model for SessionTagLimitUpdateRequest.
+type SessionTagLimitUpdateRequest struct {
+	// MaxActiveSessions Most active or authenticating sessions one tag value may hold. 0 refuses every start with it.
+	MaxActiveSessions int `json:"max_active_sessions"`
+}
+
 // SessionWarning defines model for SessionWarning.
 type SessionWarning struct {
 	// Code Stable machine-readable warning code.
@@ -7601,6 +7642,30 @@ type SharedSessionParams struct {
 	Authorization string `json:"authorization"`
 }
 
+// SessionTagLimitsListParams defines parameters for SessionTagLimitsList.
+type SessionTagLimitsListParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// SessionTagLimitCreateParams defines parameters for SessionTagLimitCreate.
+type SessionTagLimitCreateParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// SessionTagLimitDeleteParams defines parameters for SessionTagLimitDelete.
+type SessionTagLimitDeleteParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// SessionTagLimitUpdateParams defines parameters for SessionTagLimitUpdate.
+type SessionTagLimitUpdateParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
 // ListSessionsParams defines parameters for ListSessions.
 type ListSessionsParams struct {
 	// Page Page number
@@ -8103,6 +8168,12 @@ type SearchWebJSONRequestBody = SearchRequest
 
 // StoreSecretJSONRequestBody defines body for StoreSecret for application/json ContentType.
 type StoreSecretJSONRequestBody = SecretStoreRequest
+
+// SessionTagLimitCreateJSONRequestBody defines body for SessionTagLimitCreate for application/json ContentType.
+type SessionTagLimitCreateJSONRequestBody = SessionTagLimitCreateRequest
+
+// SessionTagLimitUpdateJSONRequestBody defines body for SessionTagLimitUpdate for application/json ContentType.
+type SessionTagLimitUpdateJSONRequestBody = SessionTagLimitUpdateRequest
 
 // SessionStartJSONRequestBody defines body for SessionStart for application/json ContentType.
 type SessionStartJSONRequestBody = ApiSessionStartRequest
@@ -18157,6 +18228,22 @@ type ClientInterface interface {
 	// SharedSession request
 	SharedSession(ctx context.Context, params *SharedSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// SessionTagLimitsList request
+	SessionTagLimitsList(ctx context.Context, params *SessionTagLimitsListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SessionTagLimitCreateWithBody request with any body
+	SessionTagLimitCreateWithBody(ctx context.Context, params *SessionTagLimitCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SessionTagLimitCreate(ctx context.Context, params *SessionTagLimitCreateParams, body SessionTagLimitCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SessionTagLimitDelete request
+	SessionTagLimitDelete(ctx context.Context, ruleId string, params *SessionTagLimitDeleteParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SessionTagLimitUpdateWithBody request with any body
+	SessionTagLimitUpdateWithBody(ctx context.Context, ruleId string, params *SessionTagLimitUpdateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SessionTagLimitUpdate(ctx context.Context, ruleId string, params *SessionTagLimitUpdateParams, body SessionTagLimitUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListSessions request
 	ListSessions(ctx context.Context, params *ListSessionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -20163,6 +20250,78 @@ func (c *Client) DeleteSecret(ctx context.Context, secretId string, params *Dele
 
 func (c *Client) SharedSession(ctx context.Context, params *SharedSessionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewSharedSessionRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SessionTagLimitsList(ctx context.Context, params *SessionTagLimitsListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSessionTagLimitsListRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SessionTagLimitCreateWithBody(ctx context.Context, params *SessionTagLimitCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSessionTagLimitCreateRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SessionTagLimitCreate(ctx context.Context, params *SessionTagLimitCreateParams, body SessionTagLimitCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSessionTagLimitCreateRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SessionTagLimitDelete(ctx context.Context, ruleId string, params *SessionTagLimitDeleteParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSessionTagLimitDeleteRequest(c.Server, ruleId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SessionTagLimitUpdateWithBody(ctx context.Context, ruleId string, params *SessionTagLimitUpdateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSessionTagLimitUpdateRequestWithBody(c.Server, ruleId, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SessionTagLimitUpdate(ctx context.Context, ruleId string, params *SessionTagLimitUpdateParams, body SessionTagLimitUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSessionTagLimitUpdateRequest(c.Server, ruleId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -30809,6 +30968,258 @@ func NewSharedSessionRequest(server string, params *SharedSessionParams) (*http.
 	return req, nil
 }
 
+// NewSessionTagLimitsListRequest generates requests for SessionTagLimitsList
+func NewSessionTagLimitsListRequest(server string, params *SessionTagLimitsListParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/session-tag-limits")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewSessionTagLimitCreateRequest calls the generic SessionTagLimitCreate builder with application/json body
+func NewSessionTagLimitCreateRequest(server string, params *SessionTagLimitCreateParams, body SessionTagLimitCreateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSessionTagLimitCreateRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewSessionTagLimitCreateRequestWithBody generates requests for SessionTagLimitCreate with any type of body
+func NewSessionTagLimitCreateRequestWithBody(server string, params *SessionTagLimitCreateParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/session-tag-limits")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewSessionTagLimitDeleteRequest generates requests for SessionTagLimitDelete
+func NewSessionTagLimitDeleteRequest(server string, ruleId string, params *SessionTagLimitDeleteParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "rule_id", runtime.ParamLocationPath, ruleId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/session-tag-limits/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewSessionTagLimitUpdateRequest calls the generic SessionTagLimitUpdate builder with application/json body
+func NewSessionTagLimitUpdateRequest(server string, ruleId string, params *SessionTagLimitUpdateParams, body SessionTagLimitUpdateJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSessionTagLimitUpdateRequestWithBody(server, ruleId, params, "application/json", bodyReader)
+}
+
+// NewSessionTagLimitUpdateRequestWithBody generates requests for SessionTagLimitUpdate with any type of body
+func NewSessionTagLimitUpdateRequestWithBody(server string, ruleId string, params *SessionTagLimitUpdateParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "rule_id", runtime.ParamLocationPath, ruleId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/session-tag-limits/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PATCH", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewListSessionsRequest generates requests for ListSessions
 func NewListSessionsRequest(server string, params *ListSessionsParams) (*http.Request, error) {
 	var err error
@@ -35114,6 +35525,22 @@ type ClientWithResponsesInterface interface {
 	// SharedSessionWithResponse request
 	SharedSessionWithResponse(ctx context.Context, params *SharedSessionParams, reqEditors ...RequestEditorFn) (*SharedSessionResult, error)
 
+	// SessionTagLimitsListWithResponse request
+	SessionTagLimitsListWithResponse(ctx context.Context, params *SessionTagLimitsListParams, reqEditors ...RequestEditorFn) (*SessionTagLimitsListResult, error)
+
+	// SessionTagLimitCreateWithBodyWithResponse request with any body
+	SessionTagLimitCreateWithBodyWithResponse(ctx context.Context, params *SessionTagLimitCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SessionTagLimitCreateResult, error)
+
+	SessionTagLimitCreateWithResponse(ctx context.Context, params *SessionTagLimitCreateParams, body SessionTagLimitCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*SessionTagLimitCreateResult, error)
+
+	// SessionTagLimitDeleteWithResponse request
+	SessionTagLimitDeleteWithResponse(ctx context.Context, ruleId string, params *SessionTagLimitDeleteParams, reqEditors ...RequestEditorFn) (*SessionTagLimitDeleteResult, error)
+
+	// SessionTagLimitUpdateWithBodyWithResponse request with any body
+	SessionTagLimitUpdateWithBodyWithResponse(ctx context.Context, ruleId string, params *SessionTagLimitUpdateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SessionTagLimitUpdateResult, error)
+
+	SessionTagLimitUpdateWithResponse(ctx context.Context, ruleId string, params *SessionTagLimitUpdateParams, body SessionTagLimitUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*SessionTagLimitUpdateResult, error)
+
 	// ListSessionsWithResponse request
 	ListSessionsWithResponse(ctx context.Context, params *ListSessionsParams, reqEditors ...RequestEditorFn) (*ListSessionsResult, error)
 
@@ -37855,6 +38282,97 @@ func (r SharedSessionResult) StatusCode() int {
 	return 0
 }
 
+type SessionTagLimitsListResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *SessionTagLimitList
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r SessionTagLimitsListResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SessionTagLimitsListResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SessionTagLimitCreateResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *SessionTagLimit
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r SessionTagLimitCreateResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SessionTagLimitCreateResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SessionTagLimitDeleteResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r SessionTagLimitDeleteResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SessionTagLimitDeleteResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SessionTagLimitUpdateResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *SessionTagLimit
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r SessionTagLimitUpdateResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SessionTagLimitUpdateResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListSessionsResult struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -40232,6 +40750,58 @@ func (c *ClientWithResponses) SharedSessionWithResponse(ctx context.Context, par
 		return nil, err
 	}
 	return ParseSharedSessionResult(rsp)
+}
+
+// SessionTagLimitsListWithResponse request returning *SessionTagLimitsListResult
+func (c *ClientWithResponses) SessionTagLimitsListWithResponse(ctx context.Context, params *SessionTagLimitsListParams, reqEditors ...RequestEditorFn) (*SessionTagLimitsListResult, error) {
+	rsp, err := c.SessionTagLimitsList(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSessionTagLimitsListResult(rsp)
+}
+
+// SessionTagLimitCreateWithBodyWithResponse request with arbitrary body returning *SessionTagLimitCreateResult
+func (c *ClientWithResponses) SessionTagLimitCreateWithBodyWithResponse(ctx context.Context, params *SessionTagLimitCreateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SessionTagLimitCreateResult, error) {
+	rsp, err := c.SessionTagLimitCreateWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSessionTagLimitCreateResult(rsp)
+}
+
+func (c *ClientWithResponses) SessionTagLimitCreateWithResponse(ctx context.Context, params *SessionTagLimitCreateParams, body SessionTagLimitCreateJSONRequestBody, reqEditors ...RequestEditorFn) (*SessionTagLimitCreateResult, error) {
+	rsp, err := c.SessionTagLimitCreate(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSessionTagLimitCreateResult(rsp)
+}
+
+// SessionTagLimitDeleteWithResponse request returning *SessionTagLimitDeleteResult
+func (c *ClientWithResponses) SessionTagLimitDeleteWithResponse(ctx context.Context, ruleId string, params *SessionTagLimitDeleteParams, reqEditors ...RequestEditorFn) (*SessionTagLimitDeleteResult, error) {
+	rsp, err := c.SessionTagLimitDelete(ctx, ruleId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSessionTagLimitDeleteResult(rsp)
+}
+
+// SessionTagLimitUpdateWithBodyWithResponse request with arbitrary body returning *SessionTagLimitUpdateResult
+func (c *ClientWithResponses) SessionTagLimitUpdateWithBodyWithResponse(ctx context.Context, ruleId string, params *SessionTagLimitUpdateParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SessionTagLimitUpdateResult, error) {
+	rsp, err := c.SessionTagLimitUpdateWithBody(ctx, ruleId, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSessionTagLimitUpdateResult(rsp)
+}
+
+func (c *ClientWithResponses) SessionTagLimitUpdateWithResponse(ctx context.Context, ruleId string, params *SessionTagLimitUpdateParams, body SessionTagLimitUpdateJSONRequestBody, reqEditors ...RequestEditorFn) (*SessionTagLimitUpdateResult, error) {
+	rsp, err := c.SessionTagLimitUpdate(ctx, ruleId, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSessionTagLimitUpdateResult(rsp)
 }
 
 // ListSessionsWithResponse request returning *ListSessionsResult
@@ -44425,6 +44995,131 @@ func ParseSharedSessionResult(rsp *http.Response) (*SharedSessionResult, error) 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest map[string]interface{}
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSessionTagLimitsListResult parses an HTTP response from a SessionTagLimitsListWithResponse call
+func ParseSessionTagLimitsListResult(rsp *http.Response) (*SessionTagLimitsListResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SessionTagLimitsListResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SessionTagLimitList
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSessionTagLimitCreateResult parses an HTTP response from a SessionTagLimitCreateWithResponse call
+func ParseSessionTagLimitCreateResult(rsp *http.Response) (*SessionTagLimitCreateResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SessionTagLimitCreateResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest SessionTagLimit
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSessionTagLimitDeleteResult parses an HTTP response from a SessionTagLimitDeleteWithResponse call
+func ParseSessionTagLimitDeleteResult(rsp *http.Response) (*SessionTagLimitDeleteResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SessionTagLimitDeleteResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSessionTagLimitUpdateResult parses an HTTP response from a SessionTagLimitUpdateWithResponse call
+func ParseSessionTagLimitUpdateResult(rsp *http.Response) (*SessionTagLimitUpdateResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SessionTagLimitUpdateResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest SessionTagLimit
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
