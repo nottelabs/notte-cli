@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/netip"
 	"net/url"
@@ -103,8 +104,11 @@ func (p Profile) ReadState(domains []string) (State, error) {
 
 func checkStateSize(state State) error {
 	raw, err := json.Marshal(state)
-	if err != nil || len(raw) > MaxStateBytes {
+	if err != nil {
 		return fmt.Errorf("browser state exceeds the 8 MiB sync limit")
+	}
+	if len(raw) > MaxStateBytes {
+		return newStateTooLarge(state, nil)
 	}
 	return nil
 }
@@ -166,6 +170,9 @@ func decodeUTF16(raw []byte) (string, error) {
 
 func (p Profile) readFirefoxStorage(domains []string) (map[string]map[string]string, error) {
 	out := map[string]map[string]string{}
+	// over is nil until the storage read passes MaxStateBytes; then it holds
+	// the sizes of the origins measured after that.
+	var over map[string]int
 	root := filepath.Join(p.path, "storage", "default")
 	entries, err := os.ReadDir(root)
 	if os.IsNotExist(err) {
@@ -194,14 +201,76 @@ func (p Profile) readFirefoxStorage(domains []string) (map[string]map[string]str
 		} else if err != nil {
 			return nil, fmt.Errorf("could not inspect Firefox local storage")
 		}
+		if over != nil {
+			// Past the limit, only measure the rest, for the error.
+			origin, usage, err := firefoxOriginUsage(dbPath, domains)
+			if err != nil {
+				return nil, err
+			}
+			if origin != "" {
+				over[origin] += usage
+			}
+			continue
+		}
 		if err := readFirefoxOrigin(dbPath, domains, out); err != nil {
-			return nil, err
+			if !errors.Is(err, errFirefoxOriginTooLarge) {
+				return nil, err
+			}
+			origin, usage, usageErr := firefoxOriginUsage(dbPath, domains)
+			if usageErr != nil {
+				return nil, usageErr
+			}
+			delete(out, origin)
+			over = map[string]int{origin: usage}
+			continue
 		}
 		if err := checkStateSize(State{LocalStorage: out}); err != nil {
-			return nil, err
+			over = map[string]int{}
 		}
 	}
+	if over != nil {
+		return nil, newStateTooLarge(State{LocalStorage: out}, over)
+	}
 	return out, nil
+}
+
+// errFirefoxOriginTooLarge is one origin's storage over MaxStateBytes.
+var errFirefoxOriginTooLarge = errors.New("firefox local storage exceeds the sync limit")
+
+// firefoxOriginUsage is the origin of a Firefox storage database and the size
+// Firefox recorded for it (keys and values, in characters), without reading
+// its values. The origin is empty when --domain leaves it out.
+func firefoxOriginUsage(dbPath string, domains []string) (string, int, error) {
+	tmp, err := os.MkdirTemp("", "notte-storage-")
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+	snapshot, err := snapshotDB(dbPath, tmp)
+	if err != nil {
+		return "", 0, fmt.Errorf("could not snapshot Firefox local storage")
+	}
+	db, err := sql.Open("sqlite", "file:"+snapshot+"?mode=ro")
+	if err != nil {
+		return "", 0, err
+	}
+	defer func() { _ = db.Close() }()
+	var rawOrigin string
+	var usage int
+	if err := db.QueryRow(`SELECT origin, usage FROM database`).Scan(&rawOrigin, &usage); err != nil {
+		// Without Firefox's own count, add up the stored (maybe compressed) bytes.
+		if err := db.QueryRow(`SELECT origin FROM database`).Scan(&rawOrigin); err != nil {
+			return "", 0, fmt.Errorf("unsupported Firefox local storage metadata")
+		}
+		if err := db.QueryRow(`SELECT coalesce(sum(length(key) + length(value)), 0) FROM data`).Scan(&usage); err != nil {
+			return "", 0, fmt.Errorf("could not read Firefox local storage")
+		}
+	}
+	origin, allowed := storageOrigin(rawOrigin, domains)
+	if !allowed {
+		return "", 0, nil
+	}
+	return origin, usage, nil
 }
 
 func readFirefoxOrigin(dbPath string, domains []string, out map[string]map[string]string) error {
@@ -275,7 +344,7 @@ func readFirefoxOrigin(dbPath string, domains []string, out map[string]map[strin
 		}
 		total += len(key) + len(value)
 		if total > MaxStateBytes {
-			return fmt.Errorf("firefox local storage exceeds the sync limit")
+			return errFirefoxOriginTooLarge
 		}
 		out[origin][key] = value
 	}
