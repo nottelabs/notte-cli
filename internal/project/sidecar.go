@@ -41,7 +41,13 @@ func SingleFileSidecar(entrypoint string) string {
 // everywhere else — an unknown key, a stale [functions.x] block, a cron
 // variable that names nothing.
 func (c *Config) FunctionConfigFor(fn Function) (FunctionConfig, error) {
+	// [functions.<name>] blocks are keyed by name, which only identifies a
+	// function outside projects. Discovery rejects a block naming a function
+	// in a project.
 	central, hasCentral := c.Functions[fn.Name]
+	if fn.Project != nil {
+		central, hasCentral = FunctionConfig{}, false
+	}
 
 	path := c.sidecarPath(fn)
 	sidecar, hasSidecar, err := loadSidecar[FunctionConfig](path)

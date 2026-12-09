@@ -95,7 +95,7 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 		if err != nil {
 			return nil, err
 		}
-		unitConfig[fn.Name] = fc
+		unitConfig[fn.ID()] = fc
 	}
 
 	fsys := os.DirFS(cfg.FunctionsPath())
@@ -105,16 +105,16 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 
 	for _, fn := range selected {
 		res, err := bundle.Bundle(fsys, fn.Entrypoint, bundle.Options{
-			Header: bundleHeader(fn.Name),
+			Header: bundleHeader(fn.ID()),
 		})
 		if err != nil {
-			results = append(results, checked{Name: fn.Name, Entrypoint: fn.Entrypoint, Problems: []string{err.Error()}})
+			results = append(results, checked{Name: fn.ID(), Entrypoint: fn.Entrypoint, Problems: []string{err.Error()}})
 			failed++
 			continue
 		}
-		artifacts[fn.Name] = res
+		artifacts[fn.ID()] = res
 		results = append(results, checked{
-			Name: fn.Name, Entrypoint: fn.Entrypoint, Sources: res.Sources,
+			Name: fn.ID(), Entrypoint: fn.Entrypoint, Sources: res.Sources,
 			SourceSHA256: res.SourceSHA256, ArtifactSHA256: res.ArtifactSHA256,
 		})
 	}
@@ -171,7 +171,7 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 
 	byName := map[string]project.Function{}
 	for _, fn := range selected {
-		byName[fn.Name] = fn
+		byName[fn.ID()] = fn
 	}
 
 	for i := range results {
@@ -180,7 +180,8 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 			continue
 		}
 		fn := byName[results[i].Name]
-		artifactPath := filepath.Join(buildDir, results[i].Name+".py")
+		// An ID in a project has a slash; the artifact stays one file.
+		artifactPath := filepath.Join(buildDir, strings.ReplaceAll(results[i].Name, "/", "__")+".py")
 		if err := os.WriteFile(artifactPath, []byte(res.Code), 0o644); err != nil {
 			return nil, err
 		}
@@ -261,15 +262,17 @@ func mapDiagnostic(res *bundle.Result, d pyenv.Diagnostic) string {
 }
 
 // functionOwning maps a source path to the function whose directory contains
-// it, or "" for shared code that belongs to none.
-func functionOwning(path string, functions []project.Function, functionsDir string) string {
-	rel := strings.TrimPrefix(filepath.ToSlash(path), functionsDir+"/")
+// it, or "" for shared code that belongs to none. Returns the function's ID.
+func functionOwning(file string, functions []project.Function, functionsDir string) string {
+	rel := strings.TrimPrefix(filepath.ToSlash(file), functionsDir+"/")
 	for _, f := range functions {
-		if f.Dir && strings.HasPrefix(rel, f.Name+"/") {
-			return f.Name
+		// The entrypoint's directory, not the name: a function in a grouping
+		// folder or a project is not at the top of the tree.
+		if f.Dir && strings.HasPrefix(rel, path.Dir(f.Entrypoint)+"/") {
+			return f.ID()
 		}
 		if !f.Dir && rel == f.Entrypoint {
-			return f.Name
+			return f.ID()
 		}
 	}
 	return ""

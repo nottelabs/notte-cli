@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -748,5 +749,88 @@ func TestNewWritesACommentedSettingsFile(t *testing.T) {
 	}
 	if fc.Source != "" {
 		t.Fatalf("a commented-out file must not count as configuration, got source %q", fc.Source)
+	}
+}
+
+// A function in a project cannot be put in its project through the API yet, so
+// deploy refuses it before uploading anything and names what is missing.
+func TestDeployRefusesFunctionsInProjects(t *testing.T) {
+	scrapers := &project.Project{Dir: "scrapers", ProjectConfig: project.ProjectConfig{Name: "Scrapers"}}
+	outside := project.Function{Name: "hello", Entrypoint: "hello/main.py", Dir: true}
+	inside := project.Function{Name: "report", Entrypoint: "scrapers/report/main.py", Dir: true, Project: scrapers}
+
+	if err := refuseProjectDeploys([]project.Function{outside}); err != nil {
+		t.Fatalf("functions outside projects deploy as before: %v", err)
+	}
+	err := refuseProjectDeploys([]project.Function{outside, inside})
+	if err == nil {
+		t.Fatal("a function in a project must not be deployed")
+	}
+	for _, want := range []string{"scrapers/report", `"Scrapers"`, "nothing was uploaded", "/functions/projects", "project_id"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error should mention %q:\n%v", want, err)
+		}
+	}
+}
+
+// Diagnostics are attributed by directory, so a function in a project or a
+// grouping folder owns its own files rather than being reported as shared.
+func TestFunctionOwningFindsNestedFunctions(t *testing.T) {
+	scrapers := &project.Project{Dir: "scrapers", ProjectConfig: project.ProjectConfig{Name: "Scrapers"}}
+	functions := []project.Function{
+		{Name: "report", Entrypoint: "scrapers/report/main.py", Dir: true, Project: scrapers},
+		{Name: "report", Entrypoint: "report/main.py", Dir: true},
+		{Name: "bluesky", Entrypoint: "auth/bluesky/main.py", Dir: true},
+		{Name: "quick", Entrypoint: "scrapers/quick.py", Project: scrapers},
+	}
+	for file, want := range map[string]string{
+		"functions/scrapers/report/parse.py": "scrapers/report",
+		"functions/report/parse.py":          "report",
+		"functions/auth/bluesky/x.py":        "bluesky",
+		"functions/scrapers/quick.py":        "scrapers/quick",
+		"functions/_shared/http.py":          "",
+	} {
+		if got := functionOwning(file, functions, "functions"); got != want {
+			t.Errorf("%s: owner %q, want %q", file, got, want)
+		}
+	}
+}
+
+// functions/_shared stays importable from inside a project, one level deeper.
+func TestProjectFunctionBundlesSharedCode(t *testing.T) {
+	dir := initInto(t)
+	for rel, body := range map[string]string{
+		"functions/_shared/text.py":             "def shout(s: str) -> str:\n    return s.upper()\n",
+		"functions/scrapers/project.toml":       "name = \"Scrapers\"\n",
+		"functions/scrapers/__init__.py":        "",
+		"functions/scrapers/report/__init__.py": "",
+		"functions/scrapers/report/main.py":     "from ..._shared.text import shout\n\n\ndef run(name: str = \"x\") -> str:\n    return shout(name)\n",
+	} {
+		p := filepath.Join(dir, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg, err := project.Load(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	functions, err := project.Discover(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	selected, err := project.Select(functions, "scrapers/report")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := bundle.Bundle(os.DirFS(cfg.FunctionsPath()), selected[0].Entrypoint, bundle.Options{})
+	if err != nil {
+		t.Fatalf("bundle: %v", err)
+	}
+	if !strings.Contains(res.Code, "def shout") || !slices.Contains(res.Sources, "_shared/text.py") {
+		t.Fatalf("shared code not bundled: sources %v", res.Sources)
 	}
 }
