@@ -7,21 +7,14 @@ name = "{{.Name}}"
 # an underscore is deployed — either <name>/main.py or <name>.py. Underscore
 # means shared code: import it with `from .._shared.thing import helper`.
 
-# Per-function settings are optional. Uncomment to use them:
+# A function's settings (name, description, cron, secrets...) live in a file
+# beside its code, not here:
 #
-# [functions.{{.Example}}]
-# name           = "A human-readable name"
-# description    = "What it does"
-# domain         = "example.com"          # the site it acts on
-# instructions   = "Takes ~30s. `query` is the search term."
-#                                         # notes for whoever calls it
-# self_healing   = true                   # only for functions an agent built:
-#                                         # self-heal resumes the thread that
-#                                         # created them, and a CLI deploy has none
-# cron           = "cron(0 9 * * ? *)"   # six-field AWS EventBridge form
-# cron_variables = { name = "scheduled" } # arguments the scheduled run uses;
-#                                         # without these it runs on run()'s defaults
-# secrets        = ["MY_TOKEN"]           # beyond what the AST scan already finds
+#   functions/<name>/function.toml   for a directory function
+#   functions/<name>.toml            for a single-file function
+#
+# functions/{{.Example}}/function.toml lists every key, and `notte stack new`
+# writes one for each new function.
 
 # Environments are opt-in. Most projects deploy to prod and never add these.
 #

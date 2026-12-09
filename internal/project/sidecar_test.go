@@ -155,3 +155,48 @@ func TestSidecarNameCannotShadowTheProjectFile(t *testing.T) {
 		t.Fatal("a sidecar sharing the project filename would break upward discovery")
 	}
 }
+
+// `notte stack new` writes a settings file with every key commented out. It
+// sets nothing, so it must not count as configuration and clash with a
+// [functions.<name>] block that still configures the function centrally.
+func TestCommentedOutSidecarDoesNotClashWithCentralConfig(t *testing.T) {
+	cfg := loadCfg(t, map[string]string{
+		"notte.toml":                     "[project]\nname=\"d\"\n\n[functions.amazon]\ndescription = \"central\"\n",
+		"functions/amazon/main.py":       "def run():\n    return 1\n",
+		"functions/amazon/function.toml": "# description = \"not yet\"\n# cron = \"cron(0 9 * * ? *)\"\n",
+	})
+	fns, _, err := DiscoverAll(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc, err := cfg.FunctionConfigFor(fns[0])
+	if err != nil {
+		t.Fatalf("a commented-out settings file must not count: %v", err)
+	}
+	if fc.Description != "central" || fc.Source != "" {
+		t.Fatalf("got %+v", fc)
+	}
+}
+
+// Schedule errors name the file the setting lives in, so someone following the
+// scaffold does not go looking for a [functions.<name>] block that does not
+// exist.
+func TestScheduleProblemsNameTheSettingsFile(t *testing.T) {
+	cfg := loadCfg(t, map[string]string{
+		"functions/amazon/main.py":       "def run(url: str):\n    return 1\n",
+		"functions/amazon/function.toml": "cron = \"cron(0 9 * * ? *)\"\n",
+	})
+	fns, _, err := DiscoverAll(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fc, err := cfg.FunctionConfigFor(fns[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	problems := fc.ScheduleProblems("amazon", []Param{{Name: "url"}})
+	if len(problems) != 1 || !strings.Contains(problems[0], "functions/amazon/function.toml") ||
+		strings.Contains(problems[0], "[functions.") {
+		t.Fatalf("got %v", problems)
+	}
+}

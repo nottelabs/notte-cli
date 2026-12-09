@@ -33,7 +33,9 @@ func SingleFileSidecar(entrypoint string) string {
 
 // FunctionConfigFor resolves one function's configuration.
 //
-// Central [functions.<name>] and a sidecar are both supported, and having both
+// The settings file beside the code is the standard place, and what
+// `notte stack init` and `notte stack new` scaffold. Central
+// [functions.<name>] blocks still work, and having both
 // is an error rather than a precedence rule. Picking a winner would mean the
 // loser's edits silently do nothing, which is the failure this design refuses
 // everywhere else — an unknown key, a stale [functions.x] block, a cron
@@ -54,6 +56,7 @@ func (c *Config) FunctionConfigFor(fn Function) (FunctionConfig, error) {
 			fn.Name, fn.Name, ConfigName, c.relative(path))
 	}
 	if hasSidecar {
+		sidecar.Source = c.relative(path)
 		return sidecar, nil
 	}
 	return central, nil
@@ -123,6 +126,12 @@ func loadSidecar[T any](path string) (T, bool, error) {
 			keys = append(keys, k.String())
 		}
 		return out, false, fmt.Errorf("%s: unknown key(s): %s", filepath.Base(path), strings.Join(keys, ", "))
+	}
+	// A file that sets no key configures nothing, so it does not count as
+	// configuration. `notte stack new` writes one with every key commented out,
+	// and that must not clash with a [functions.<name>] block in notte.toml.
+	if len(md.Keys()) == 0 {
+		return out, false, nil
 	}
 	return out, true, nil
 }

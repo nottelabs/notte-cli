@@ -62,7 +62,9 @@ type EnvConfig struct {
 	Headers map[string]string `toml:"headers"`
 }
 
-// FunctionConfig is one entry under [functions.*], keyed by function name.
+// FunctionConfig is one function's settings: a per-function settings file
+// (function.toml, or <name>.toml beside a single-file function), or an entry
+// under [functions.*] in notte.toml, keyed by function name.
 type FunctionConfig struct {
 	Name        string   `toml:"name"`
 	Description string   `toml:"description"`
@@ -89,6 +91,19 @@ type FunctionConfig struct {
 	// defaults, which is rarely what a 9am job is for, and a function with a
 	// parameter that has no default cannot be scheduled at all.
 	CronVariables map[string]any `toml:"cron_variables"`
+
+	// Source is the settings file this came from, relative to the project
+	// root, when that is a per-function file rather than notte.toml. Set by
+	// FunctionConfigFor so errors point at the file to edit.
+	Source string `toml:"-"`
+}
+
+// where names the place a function's settings live, for error messages.
+func (f FunctionConfig) where(name string) string {
+	if f.Source != "" {
+		return f.Source
+	}
+	return fmt.Sprintf("[functions.%s]", name)
 }
 
 // ConnectorConfig is one entry under [connectors.*], keyed by the directory
@@ -165,7 +180,7 @@ func (f FunctionConfig) ScheduleProblems(name string, params []Param) []string {
 		return nil
 	}
 	if f.Cron == "" {
-		return []string{fmt.Sprintf("[functions.%s] sets cron_variables but no cron, so they are never used", name)}
+		return []string{fmt.Sprintf("%s sets cron_variables but no cron, so they are never used", f.where(name))}
 	}
 
 	known := make(map[string]bool, len(params))
@@ -182,8 +197,8 @@ func (f FunctionConfig) ScheduleProblems(name string, params []Param) []string {
 	}
 	sort.Strings(unexpected)
 	for _, key := range unexpected {
-		problems = append(problems, fmt.Sprintf("[functions.%s] cron_variables has %q, which is not a parameter of run(%s)",
-			name, key, paramList(params)))
+		problems = append(problems, fmt.Sprintf("%s cron_variables has %q, which is not a parameter of run(%s)",
+			f.where(name), key, paramList(params)))
 	}
 
 	for _, p := range params {
@@ -191,8 +206,8 @@ func (f FunctionConfig) ScheduleProblems(name string, params []Param) []string {
 			continue
 		}
 		if _, ok := f.CronVariables[p.Name]; !ok {
-			problems = append(problems, fmt.Sprintf("[functions.%s] run() requires %q and it has no default, so cron_variables must supply it",
-				name, p.Name))
+			problems = append(problems, fmt.Sprintf("%s: run() requires %q and it has no default, so cron_variables must supply it",
+				f.where(name), p.Name))
 		}
 	}
 	return problems
