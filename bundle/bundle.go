@@ -303,6 +303,7 @@ func resolve(from string, im Import) (string, error) {
 // names that cannot be known without importing the module.
 func checkCollisions(order []string, mods map[string]*module) error {
 	seen := map[string]owner{}
+	flagTouched := touchesTypeChecking(order, mods)
 
 	for _, p := range order {
 		m := mods[p]
@@ -331,7 +332,7 @@ func checkCollisions(order []string, mods map[string]*module) error {
 						fmt.Sprintf("import the names explicitly: from %s import <name>, ...", im.Module))
 				}
 				if pl.opensGuard {
-					inert[i+1] = isTypingFlag(typeCheckingFlag(h), local)
+					inert[i+1] = !flagTouched && isTypingFlag(typeCheckingFlag(h), local)
 				}
 				bindings = moduleBindings(s, h, isHeader)
 			}
@@ -455,6 +456,29 @@ func isTypingFlag(cond string, local map[string]owner) bool {
 		return id == "typing.TYPE_CHECKING" || id == "typing_extensions.TYPE_CHECKING"
 	case "typing.TYPE_CHECKING":
 		return local["typing"].ident == "typing"
+	}
+	return false
+}
+
+// touchesTypeChecking reports whether any bundled module mentions
+// TYPE_CHECKING other than in an import or as the exact condition of an `if`.
+// Such code may set typing's flag (`typing.TYPE_CHECKING = True`, or setattr
+// with the name in a string), and then a guarded block runs. Any other mention
+// is treated the same way: it only costs the hoisting exemption.
+func touchesTypeChecking(order []string, mods map[string]*module) bool {
+	for _, p := range order {
+		for _, s := range mods[p].stmts {
+			text := s.Text
+			if h, ok := splitHeader(text); ok && typeCheckingFlag(h) != "" {
+				text = h.body
+			}
+			if !strings.Contains(text, "TYPE_CHECKING") {
+				continue
+			}
+			if _, ok := ParseImport(Stmt{Text: text}); !ok {
+				return true
+			}
+		}
 	}
 	return false
 }

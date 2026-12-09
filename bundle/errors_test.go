@@ -606,6 +606,7 @@ func TestTypeCheckingLookalikesStillBlockHoisting(t *testing.T) {
 		"own-flag":  "TYPE_CHECKING = True\n\nif TYPE_CHECKING:\n    codec = None\nimport json as codec\n",
 		"rebound":   "from typing import TYPE_CHECKING\nTYPE_CHECKING = True\n\nif TYPE_CHECKING:\n    codec = None\nimport json as codec\n",
 		"condition": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING or True:\n    codec = None\nimport json as codec\n",
+		"mutated":   "import typing\ntyping.TYPE_CHECKING = True\n\nif typing.TYPE_CHECKING:\n    codec = None\nimport json as codec\n",
 	} {
 		t.Run(name, func(t *testing.T) {
 			msg := wantErr(t, map[string]string{"fn/main.py": src + "\n\ndef run():\n    return codec\n"})
@@ -623,4 +624,14 @@ func TestTypeCheckingBindingsStillCollideAcrossModules(t *testing.T) {
 		"fn/helper.py": "Amount = float\n\n\ndef helper():\n    return Amount(1)\n",
 	})
 	mustContain(t, msg, "Amount", "fn/helper.py", "fn/main.py")
+}
+
+// Another bundled module can set typing's flag before the guarded block runs,
+// and then the block runs after the hoisted import instead of before it.
+func TestTypeCheckingSetByAnotherModuleStillBlocksHoisting(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from typing import TYPE_CHECKING\nfrom .helper import helper\n\nif TYPE_CHECKING:\n    codec = None\nimport json as codec\n\n\ndef run():\n    return codec, helper()\n",
+		"fn/helper.py": "import typing\n\n\ndef helper():\n    return 1\n\n\nsetattr(typing, \"TYPE_CHECKING\", True)\n",
+	})
+	mustContain(t, msg, "codec")
 }
