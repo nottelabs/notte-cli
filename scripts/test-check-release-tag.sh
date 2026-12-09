@@ -34,7 +34,9 @@ draft_uploaded=$(jq -c '.id = 2 | .draft = true | .html_url = "https://github.co
 second_draft=$(jq -c '.id = 3 | .draft = true | .assets = [] | .html_url = "https://github.com/nottelabs/notte-cli/releases/tag/untagged-fedcba9876543210"' "$real")
 renamed_draft=$(jq -c '.id = 6 | .draft = true | .assets = [] | .name = "Release notes"' "$real")
 older=$(jq -c '.id = 4 | .tag_name = "v0.0.92" | .name = "v0.0.92" | .html_url = "https://github.com/nottelabs/notte-cli/releases/tag/v0.0.92"' "$real")
-older_draft=$(jq -c '.id = 5 | .draft = true | .tag_name = "v0.0.92" | .assets = []' "$real")
+older_draft=$(jq -c '.id = 5 | .draft = true | .tag_name = "v0.0.92" | .name = "v0.0.92" | .assets = []' "$real")
+# A draft for another tag that carries this tag's title.
+older_draft_titled=$(jq -c '.id = 7 | .draft = true | .tag_name = "v0.0.92" | .assets = [] | .html_url = "https://github.com/nottelabs/notte-cli/releases/tag/untagged-00112233445566778899"' "$real")
 
 # page RELEASE... : writes one page of the release list and prints its path.
 page() {
@@ -91,8 +93,11 @@ check published_with_files_only 1 "re-running Release would create a second rele
 	"$(page "$published" "$older")"
 
 # GoReleaser finds the draft by its title, not its tag.
-check renamed_draft 1 "is titled 'Release notes'" \
+check renamed_draft 1 "Drafts titled v0.0.93: ." \
 	"$(page "$renamed_draft" "$older")"
+
+check another_tags_draft_has_the_title 1 "Drafts titled v0.0.93: https://github.com/nottelabs/notte-cli/releases/tag/untagged-00112233445566778899 https://github.com/nottelabs/notte-cli/releases/tag/untagged-0123456789abcdef." \
+	"$(page "$older_draft_titled" "$older")" "$(page "$draft")"
 
 check neither 1 "has no draft release" \
 	"$(page "$older" "$older_draft")"

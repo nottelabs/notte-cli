@@ -21,8 +21,8 @@ tag=${1:?usage: check-release-tag.sh vX.Y.Z}
 # The workflow token lists draft releases only with push access (contents: write).
 releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases")
 
-# One line per release of this tag: draft, title, URL.
-mine=$(jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | [.draft, .name, .html_url] | @tsv' <<<"$releases")
+# One line per release of this tag: draft, ID, URL.
+mine=$(jq -r --arg tag "$tag" '.[] | select(.tag_name == $tag) | [.draft, .id, .html_url] | @tsv' <<<"$releases")
 
 drafts=$(awk -F '\t' '$1 == "true" { print $3 }' <<<"$mine")
 published=$(awk -F '\t' '$1 == "false" { print $3 }' <<<"$mine")
@@ -48,9 +48,10 @@ if [ -z "$drafts" ]; then
 	exit 1
 fi
 
-title=$(awk -F '\t' '$1 == "true" { print $2 }' <<<"$mine")
-if [ "$title" != "$tag" ]; then
-	echo "::error::The draft for $tag ($drafts) is titled '$title'. GoReleaser finds the draft by its title, so it would create a second release. Rename the draft to $tag, then re-run Release."
+# GoReleaser uploads into the first draft titled with the tag, whatever its tag.
+titled=$(jq -r --arg tag "$tag" '.[] | select(.draft and .name == $tag) | [.id, .html_url] | @tsv' <<<"$releases")
+if [ "$(cut -f 1 <<<"$titled")" != "$(awk -F '\t' '$1 == "true" { print $2 }' <<<"$mine")" ]; then
+	echo "::error::GoReleaser uploads into the draft titled $tag, which must be the draft for $tag ($drafts). Drafts titled $tag: $(cut -f 2 <<<"$titled" | paste -sd ' ' -). Title the draft for $tag as $tag, and retitle or delete the others, then re-run Release."
 	exit 1
 fi
 
