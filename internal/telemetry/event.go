@@ -73,12 +73,12 @@ func installMethod() string {
 // fingerprint groups events into issues: the command and the API's error code
 // when there is one, else the command and the message without its numbers,
 // quoted names, paths or IDs.
-func fingerprint(command string, err error) []string {
+func fingerprint(command string, err error, code string) []string {
 	var apiErr *apierrors.APIError
 	if errors.As(err, &apiErr) && apiErr.Code != "" {
 		return []string{command, apiErr.Code}
 	}
-	return []string{command, normalize(err.Error())}
+	return []string{command, normalize(reportMessage(err, code))}
 }
 
 // tags are the event's tags. extra holds command-specific ones such as the
@@ -110,4 +110,21 @@ var number = regexp.MustCompile(`\b\d+(?:\.\d+)?\b`)
 // failure with another count, size or status groups into one issue.
 func normalize(s string) string {
 	return number.ReplaceAllString(Scrub(s), "<n>")
+}
+
+// reportMessage is the text a report sends for err: ReportMessage when an
+// error in the chain has one, and for a usage error only its start (the
+// rest echoes the command line: "unknown shorthand flag: 'p' in -pValue").
+func reportMessage(err error, code string) string {
+	var r Reportable
+	if errors.As(err, &r) {
+		return r.ReportMessage()
+	}
+	msg := err.Error()
+	if code == "usage" {
+		if head, _, ok := strings.Cut(msg, ":"); ok {
+			return head
+		}
+	}
+	return msg
 }

@@ -64,6 +64,7 @@ func stopAllSessions(parent context.Context, in io.Reader, prompt io.Writer) err
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer reportGoroutinePanic()
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			resp, err := client.Client().SessionStopWithResponse(ctx, id, &api.SessionStopParams{})

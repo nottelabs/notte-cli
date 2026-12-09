@@ -15,3 +15,10 @@ type Failure struct {
 	// Output is the output mode, text or json.
 	Output string
 }
+
+// Reportable is an error whose text can hold what someone else wrote, such
+// as a website's error on a page action. A report sends ReportMessage, which
+// the CLI writes, instead of its Error text.
+type Reportable interface {
+	ReportMessage() string
+}

@@ -271,6 +271,30 @@ func printSessionStatus(resp *api.SessionResponse) error {
 // field so the CLI reports what actually went wrong, and fall back to the
 // legacy string for API builds that predate it.
 func executionFailureError(detail *api.SerializedError, exception *string, message string) error {
+	errorType := ""
+	if detail != nil {
+		errorType = detail.ErrorType
+	}
+	return &pageActionError{err: pageActionFailure(detail, exception, message), errorType: errorType}
+}
+
+// pageActionError is a page action that failed in the browser. Its text comes
+// from the page and the API, so an error report names only its type.
+type pageActionError struct {
+	err       error
+	errorType string
+}
+
+func (e *pageActionError) Error() string { return e.err.Error() }
+
+func (e *pageActionError) ReportMessage() string {
+	if e.errorType == "" {
+		return "page action failed"
+	}
+	return "page action failed: " + e.errorType
+}
+
+func pageActionFailure(detail *api.SerializedError, exception *string, message string) error {
 	if detail != nil {
 		reason := detail.DevMessage
 		if reason == "" {

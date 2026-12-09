@@ -70,8 +70,8 @@ func Report(f Failure) {
 	event := sentry.NewEvent()
 	event.Level = sentry.LevelError
 	event.Transaction = command
-	event.Exception = []sentry.Exception{{Type: exceptionType(f.Code), Value: f.Err.Error()}}
-	event.Fingerprint = fingerprint(command, f.Err)
+	event.Exception = []sentry.Exception{{Type: exceptionType(f.Code), Value: reportMessage(f.Err, f.Code)}}
+	event.Fingerprint = fingerprint(command, f.Err, f.Code)
 	event.Tags = tags(f, Kind(f.Err, f.Code), extraTags())
 	event.User = sentry.User{ID: installID()}
 	c.CaptureEvent(event, nil, nil)

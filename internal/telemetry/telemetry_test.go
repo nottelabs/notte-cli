@@ -277,3 +277,29 @@ func TestNoticeOnlyOnce(t *testing.T) {
 		t.Fatal("notice flag not persisted")
 	}
 }
+
+type siteError struct{ text string }
+
+func (e siteError) Error() string         { return e.text }
+func (e siteError) ReportMessage() string { return "page action failed: TimeoutError" }
+
+func TestReportSendsOnlyWhatTheCLIWrote(t *testing.T) {
+	c := setup(t, testDSN)
+	Report(Failure{Err: fmt.Errorf("click: %w", siteError{"Timeout waiting for button 'Pay Jane Doe 420 EUR'"}), Code: "error"})
+	Report(Failure{Err: errors.New("unknown shorthand flag: 'p' in -pHunter2"), Code: "usage"})
+	events := c.all()
+	if len(events) != 2 {
+		t.Fatalf("sent %d events, want 2", len(events))
+	}
+	if got := events[0].Exception[0].Value; got != "page action failed: TimeoutError" {
+		t.Errorf("page action value %q", got)
+	}
+	if got := events[1].Exception[0].Value; got != "unknown shorthand flag" {
+		t.Errorf("usage value %q", got)
+	}
+	for _, e := range events {
+		if s := fmt.Sprintf("%+v", e); strings.Contains(s, "Jane") || strings.Contains(s, "Hunter2") {
+			t.Errorf("event leaks input: %s", e.Exception[0].Value)
+		}
+	}
+}

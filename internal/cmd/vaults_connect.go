@@ -201,12 +201,12 @@ func startListener(binary, provider string, stops <-chan os.Signal, connect func
 		return fmt.Errorf("could not start aac listen: %w", err)
 	}
 	exited := make(chan error, 1)
-	go func() { exited <- listener.Wait() }()
+	go func() { defer reportGoroutinePanic(); exited <- listener.Wait() }()
 
 	ctx, cancel := context.WithTimeout(context.Background(), listenerIdentityTimeout)
 	defer cancel()
 	connected := make(chan error, 1)
-	go func() { connected <- connect(ctx) }()
+	go func() { defer reportGoroutinePanic(); connected <- connect(ctx) }()
 
 	stopping := false
 	var connectErr error

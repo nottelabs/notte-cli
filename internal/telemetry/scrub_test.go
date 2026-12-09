@@ -66,7 +66,7 @@ func TestScrubRemovesPrivateValues(t *testing.T) {
 		{
 			name:   "cobra invalid argument",
 			in:     `invalid argument "ten" for "--timeout" flag: strconv.ParseInt: parsing "ten": invalid syntax`,
-			want:   "invalid argument <s> for <s> flag: strconv.ParseInt: parsing <s>: invalid syntax",
+			want:   "invalid argument <s> for <s> flag: <name>: parsing <s>: invalid syntax",
 			secret: []string{"ten"},
 		},
 		{
@@ -90,6 +90,63 @@ func TestScrubRemovesPrivateValues(t *testing.T) {
 			name:   "cookie value",
 			in:     "cookie SID=g.a000kAhDv4Q3E7kH2pXYZ0bT1nqfR9sLmW8u is not valid",
 			secret: []string{"g.a000kAhDv4Q3E7kH2pXYZ0bT1nqfR9sLmW8u", "kAhDv4Q3E7kH2pXYZ0bT1nqfR9sLmW8u"},
+		},
+		{
+			name:   "tailnet machine name",
+			in:     "andreas-macbook.tail1234.ts.net is not approved as an exit node: approve it in the admin console",
+			want:   "<name> is not approved as an exit node: approve it in the admin console",
+			secret: []string{"andreas", "tail1234"},
+		},
+		{
+			name:   "ip addresses",
+			in:     "tunnel <s> is not routing: the session left from 203.0.113.7, but this machine is at 198.51.100.23.",
+			want:   "tunnel <s> is not routing: the session left from <ip>, but this machine is at <ip>.",
+			secret: []string{"203.0.113", "198.51.100"},
+		},
+		{
+			name:   "dial error after a scrubbed url",
+			in:     "could not reach https://api.mycorp.internal: dial tcp: lookup api.mycorp.internal: no such host",
+			want:   "could not reach <url>: dial tcp: lookup <name>: no such host",
+			secret: []string{"mycorp"},
+		},
+		{
+			name:   "dial error with ip and port",
+			in:     "dial tcp 10.1.2.3:9222: connect: connection refused",
+			want:   "dial tcp <ip>: connect: connection refused",
+			secret: []string{"10.1.2.3", "9222"},
+		},
+		{
+			name:   "ipv6",
+			in:     "dial tcp [2001:db8::1]:9222: connect: connection refused",
+			secret: []string{"2001", "db8"},
+		},
+		{
+			name:   "downloaded file name",
+			in:     "failed to download statement-John-Doe-March.pdf: unexpected EOF",
+			want:   "failed to download <name>: unexpected EOF",
+			secret: []string{"John"},
+		},
+		{
+			name:   "key file name",
+			in:     "the credential comes from NOTTE_API_KEY_FILE (secrets.txt)",
+			want:   "the credential comes from NOTTE_API_KEY_FILE (<name>)",
+			secret: []string{"secrets.txt"},
+		},
+		{
+			name:   "apostrophe inside a quoted name",
+			in:     "no local profile matches 'Andrea's work'",
+			want:   "no local profile matches <s>",
+			secret: []string{"Andrea", "work"},
+		},
+		{
+			name:   "named secrets",
+			in:     "bad config api_key: Hunter2Password, password=abc; Authorization: Bearer shorttok",
+			secret: []string{"Hunter2Password", "abc;", "shorttok"},
+		},
+		{
+			name: "versions stay",
+			in:   "notte-cli 0.0.92 needs at least 0.0.90",
+			want: "notte-cli 0.0.92 needs at least 0.0.90",
 		},
 		{
 			name: "session id",

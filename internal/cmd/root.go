@@ -66,7 +66,10 @@ func Execute() {
 	if checker != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		go checker.Run(ctx)
+		go func() {
+			defer reportGoroutinePanic()
+			checker.Run(ctx)
+		}()
 	}
 
 	if !isCompletionRequest(os.Args) {
@@ -111,6 +114,15 @@ func ReportPanic(value any) {
 	}
 	telemetry.ReportPanic(value, executed, outputFormat)
 	telemetry.Flush()
+}
+
+// reportGoroutinePanic, deferred first in a goroutine, reports a panic there
+// as main does for its own, then lets it crash the process.
+func reportGoroutinePanic() {
+	if r := recover(); r != nil {
+		ReportPanic(r)
+		panic(r)
+	}
 }
 
 // isCompletionRequest reports a shell asking for completions, whose output
