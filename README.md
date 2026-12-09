@@ -684,10 +684,10 @@ Release builds report a failed command or a crash to Notte's error tracker (Sent
 A report contains:
 
 - the command (`profiles sync`), the names of the flags you set (never their values) and the output mode (`text` or `json`);
-- the error message, with file paths, URLs, emails, quoted values, IDs and anything that looks like a key replaced by placeholders such as `<path>`;
+- the error message, with the values you typed, file paths, URLs, IP addresses, host and file names, emails, quoted values, IDs and anything that looks like a key replaced by placeholders such as `<path>`;
 - the CLI version, OS, CPU architecture and whether it was installed with Homebrew;
 - for `profiles sync`, the browser read (`firefox`, `chrome`, ...);
-- a random ID created on this machine the first time a report is sent (in `~/.notte/cli/telemetry.json`), so we can tell how many installs hit an issue. It is not derived from your API key or account.
+- a random ID created on this machine the first time a report is sent (in `~/.notte/cli/telemetry_id`), so we can tell how many installs hit an issue. It is not derived from your API key or account.
 
 It never contains flag values, cookies, web storage or other browsing data, file contents, environment variables, API keys or your machine's name.
 

@@ -4,6 +4,7 @@ package telemetry
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -73,12 +74,12 @@ func installMethod() string {
 // fingerprint groups events into issues: the command and the API's error code
 // when there is one, else the command and the message without its numbers,
 // quoted names, paths or IDs.
-func fingerprint(command string, err error, code string) []string {
+func fingerprint(command string, err error, message string) []string {
 	var apiErr *apierrors.APIError
 	if errors.As(err, &apiErr) && apiErr.Code != "" {
 		return []string{command, apiErr.Code}
 	}
-	return []string{command, normalize(reportMessage(err, code))}
+	return []string{command, normalize(message)}
 }
 
 // tags are the event's tags. extra holds command-specific ones such as the
@@ -86,7 +87,7 @@ func fingerprint(command string, err error, code string) []string {
 func tags(f Failure, kind string, extra map[string]string) map[string]string {
 	t := map[string]string{
 		"command": commandName(f.Command),
-		"output":  f.Output,
+		"output":  outputMode(f.Output),
 		"kind":    kind,
 		"os":      runtime.GOOS,
 		"arch":    runtime.GOARCH,
@@ -112,19 +113,88 @@ func normalize(s string) string {
 	return number.ReplaceAllString(Scrub(s), "<n>")
 }
 
-// reportMessage is the text a report sends for err: ReportMessage when an
-// error in the chain has one, and for a usage error only its start (the
+// reportMessage is the text a report sends for a failure: ReportMessage when
+// an error in the chain has one, and for a usage error only its start (the
 // rest echoes the command line: "unknown shorthand flag: 'p' in -pValue").
-func reportMessage(err error, code string) string {
+// Every value the user typed (flag values, arguments) and every path an OS
+// error names is cut out, whatever it looks like.
+func reportMessage(f Failure) string {
 	var r Reportable
-	if errors.As(err, &r) {
+	if errors.As(f.Err, &r) {
 		return r.ReportMessage()
 	}
-	msg := err.Error()
-	if code == "usage" {
+	msg := f.Err.Error()
+	if f.Code == "usage" {
 		if head, _, ok := strings.Cut(msg, ":"); ok {
-			return head
+			msg = head
+		}
+	}
+	return removeValues(msg, append(errorPaths(f.Err), typedValues(f.Command)...))
+}
+
+// typedValues are the values of the flags set and the positional arguments.
+func typedValues(cmd *cobra.Command) []string {
+	if cmd == nil {
+		return nil
+	}
+	var values []string
+	cmd.Flags().Visit(func(f *pflag.Flag) {
+		switch {
+		case f.Value.Type() == "bool":
+		case f.Name == "output": // reported as the mode, json or text
+		default:
+			if slice, ok := f.Value.(pflag.SliceValue); ok {
+				values = append(values, slice.GetSlice()...)
+			} else {
+				values = append(values, f.Value.String())
+			}
+		}
+	})
+	return append(values, cmd.Flags().Args()...)
+}
+
+// errorPaths are the paths the OS errors in err's chain name.
+func errorPaths(err error) []string {
+	var paths []string
+	var visit func(error)
+	visit = func(e error) {
+		for e != nil {
+			switch t := e.(type) {
+			case *fs.PathError:
+				paths = append(paths, t.Path)
+			case *os.LinkError:
+				paths = append(paths, t.Old, t.New)
+			case interface{ Unwrap() []error }:
+				for _, inner := range t.Unwrap() {
+					visit(inner)
+				}
+				return
+			}
+			e = errors.Unwrap(e)
+		}
+	}
+	visit(err)
+	return paths
+}
+
+// removeValues replaces each value in msg by <arg>, longest first so a value
+// inside another goes with it. Values under 3 characters are left: cutting
+// "1" or "a" would garble the message without protecting anything.
+func removeValues(msg string, values []string) string {
+	sort.Slice(values, func(i, j int) bool { return len(values[i]) > len(values[j]) })
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if len(v) >= 3 {
+			msg = strings.ReplaceAll(msg, v, "<arg>")
 		}
 	}
 	return msg
+}
+
+// outputMode is the mode the formatter used: json, or text for anything else.
+func outputMode(output string) string {
+	if output == "json" {
+		return "json"
+	}
+	return "text"
 }

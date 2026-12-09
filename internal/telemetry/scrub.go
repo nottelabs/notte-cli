@@ -27,10 +27,12 @@ var (
 	unixPath    = regexp.MustCompile(`(^|[\s(=:,\[])(?:~|\$HOME)?/[^\s"'(),\]]+`)
 	windowsPath = regexp.MustCompile(`(?i)\b[a-z]:\\[^\s"'(),\]]*`)
 	// A path with spaces ("Application Support") continues past the first
-	// match; so does any relative path with two or more separators.
+	// match; any relative path ("clients/payroll.csv") is one too.
 	pathTail     = regexp.MustCompile(`<path>(?:\s+[^\s"'(),\]]*[/\\][^\s"'(),\]]*)+`)
-	relativePath = regexp.MustCompile(`[^\s"'(),\[\]<>]+[/\\][^\s"'(),\[\]<>]+[/\\][^\s"'(),\]<>]+`)
-	uuidPattern  = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
+	relativePath = regexp.MustCompile(`[^\s"'(),\[\]<>]+(?:[/\\][^\s"'(),\[\]<>]+)+`)
+	// Status ranges such as "4xx/5xx" are not paths.
+	statusRange = regexp.MustCompile(`^\d[x\d]{2}(?:/\d[x\d]{2})+$`)
+	uuidPattern = regexp.MustCompile(`(?i)\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b`)
 	// IP addresses, with an optional port: a session's exit or the user's own.
 	ipv4 = regexp.MustCompile(`\b\d{1,3}(?:\.\d{1,3}){3}(?::\d+)?\b`)
 	ipv6 = regexp.MustCompile(`(?i)\[?(?:[0-9a-f]{0,4}:){2,7}[0-9a-f]{0,4}\]?(?::\d+)?`)
@@ -59,7 +61,12 @@ func Scrub(s string) string {
 	s = replaceKeepingPunctuation(unixPath, s, "<path>")
 	s = replaceKeepingPunctuation(windowsPath, s, "<path>")
 	s = replaceKeepingPunctuation(pathTail, s, "<path>")
-	s = replaceKeepingPunctuation(relativePath, s, "<path>")
+	s = relativePath.ReplaceAllStringFunc(s, func(m string) string {
+		if statusRange.MatchString(strings.TrimRight(m, ":;,.!?")) {
+			return m
+		}
+		return replaceKeepingPunctuation(relativePath, m, "<path>")
+	})
 	s = bearer.ReplaceAllString(s, "Bearer <key>")
 	s = namedSecret.ReplaceAllString(s, "${1}${2}<key>")
 	s = uuidPattern.ReplaceAllString(s, "<id>")

@@ -70,8 +70,9 @@ func Report(f Failure) {
 	event := sentry.NewEvent()
 	event.Level = sentry.LevelError
 	event.Transaction = command
-	event.Exception = []sentry.Exception{{Type: exceptionType(f.Code), Value: reportMessage(f.Err, f.Code)}}
-	event.Fingerprint = fingerprint(command, f.Err, f.Code)
+	message := reportMessage(f)
+	event.Exception = []sentry.Exception{{Type: exceptionType(f.Code), Value: message}}
+	event.Fingerprint = fingerprint(command, f.Err, message)
 	event.Tags = tags(f, Kind(f.Err, f.Code), extraTags())
 	event.User = sentry.User{ID: installID()}
 	c.CaptureEvent(event, nil, nil)
@@ -114,13 +115,9 @@ func PrintNotice(stderr *os.File) {
 	if !Enabled() || !term.IsTerminal(int(stderr.Fd())) {
 		return
 	}
-	s := loadState()
-	if s.NoticeShown {
-		return
+	if claimNotice() {
+		writeNotice(stderr)
 	}
-	writeNotice(stderr)
-	s.NoticeShown = true
-	saveState(s)
 }
 
 func writeNotice(w io.Writer) {

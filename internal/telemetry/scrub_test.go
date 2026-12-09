@@ -144,6 +144,12 @@ func TestScrubRemovesPrivateValues(t *testing.T) {
 			secret: []string{"Hunter2Password", "abc;", "shorttok"},
 		},
 		{
+			name:   "relative path with one separator",
+			in:     "failed to access file: stat clients/payroll.csv: no such file or directory",
+			want:   "failed to access file: stat <path>: no such file or directory",
+			secret: []string{"clients", "payroll"},
+		},
+		{
 			name: "versions stay",
 			in:   "notte-cli 0.0.92 needs at least 0.0.90",
 			want: "notte-cli 0.0.92 needs at least 0.0.90",

@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -267,14 +269,81 @@ func TestNoticeOnlyOnce(t *testing.T) {
 	if !strings.Contains(b.String(), "NOTTE_TELEMETRY=0") {
 		t.Fatalf("notice does not say how to opt out: %q", b.String())
 	}
-	s := loadState()
-	if s.NoticeShown {
-		t.Fatal("fresh state says the notice was shown")
+	if !claimNotice() {
+		t.Fatal("the first run did not claim the notice")
 	}
-	s.NoticeShown = true
-	saveState(s)
-	if !loadState().NoticeShown {
-		t.Fatal("notice flag not persisted")
+	if claimNotice() {
+		t.Fatal("the notice was claimed twice")
+	}
+}
+
+// CLI processes started together share one install ID and show the notice
+// once.
+func TestStateUnderParallelRuns(t *testing.T) {
+	setup(t, testDSN)
+	var wg sync.WaitGroup
+	ids := make([]string, 32)
+	claimed := make([]bool, 32)
+	for i := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ids[i] = installID()
+			claimed[i] = claimNotice()
+		}()
+	}
+	wg.Wait()
+	claims := 0
+	for i, id := range ids {
+		if id == "" || id != ids[0] {
+			t.Fatalf("run %d got install ID %q, run 0 got %q", i, id, ids[0])
+		}
+		if claimed[i] {
+			claims++
+		}
+	}
+	if claims != 1 {
+		t.Fatalf("the notice was claimed %d times, want once", claims)
+	}
+}
+
+func TestReportRemovesTypedValues(t *testing.T) {
+	c := setup(t, testDSN)
+	root := &cobra.Command{Use: "notte"}
+	root.PersistentFlags().StringP("output", "o", "text", "")
+	files := &cobra.Command{Use: "files"}
+	upload := &cobra.Command{Use: "upload", Args: cobra.ExactArgs(1), RunE: func(*cobra.Command, []string) error { return nil }}
+	upload.Flags().String("session-id", "", "")
+	root.AddCommand(files)
+	files.AddCommand(upload)
+	root.SetArgs([]string{"files", "upload", "Documents", "--session-id", "s-1234", "-o", "/private/report.json"})
+	executed, err := root.ExecuteC()
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, statErr := os.Stat(filepath.Join(t.TempDir(), "clients", "payroll.csv"))
+	failures := []error{
+		fmt.Errorf("failed to access file: %w", statErr),
+		errors.New("path is a directory, not a file: Documents"),
+		fmt.Errorf("session s-1234 is gone: %w", &fs.PathError{Op: "stat", Path: "notes", Err: fs.ErrNotExist}),
+	}
+	for _, failure := range failures {
+		Report(Failure{Err: failure, Command: executed, Code: "error", Output: "/private/report.json"})
+	}
+	events := c.all()
+	if len(events) != len(failures) {
+		t.Fatalf("sent %d events, want %d", len(events), len(failures))
+	}
+	for _, e := range events {
+		s := fmt.Sprintf("%v %v %v", e.Exception, e.Fingerprint, e.Tags)
+		for _, leaked := range []string{"payroll", "clients", "Documents", "s-1234", "notes", "private", "report"} {
+			if strings.Contains(s, leaked) {
+				t.Errorf("event leaks %q: %s", leaked, s)
+			}
+		}
+		if e.Tags["output"] != "text" {
+			t.Errorf("output tag %q, want the effective mode", e.Tags["output"])
+		}
 	}
 }
 

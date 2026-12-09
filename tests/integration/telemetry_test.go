@@ -180,6 +180,29 @@ func TestTelemetryReportsAFailedCommandOnce(t *testing.T) {
 	}
 }
 
+// A failed upload names the file the user gave: the report must not.
+func TestTelemetryLeavesOutTheFileArgument(t *testing.T) {
+	sentry := newFakeSentry(t)
+	bin := buildRelease(t, sentry.dsn())
+	result, _ := runBinary(t, bin, nil, "files", "upload", "clients/payroll.csv",
+		"--session-id", "7f3c2b1a-0d9e-4c8b-a7f6-e5d4c3b2a190", "--output", "/private/report.json")
+	if result.ExitCode == 0 || !strings.Contains(result.Stderr, "clients/payroll.csv") {
+		t.Fatalf("exit code %d, want the missing file reported to the user\nstderr: %s", result.ExitCode, result.Stderr)
+	}
+	events, raw := sentry.events(t)
+	if len(events) != 1 {
+		t.Fatalf("received %d events, want 1", len(events))
+	}
+	for _, leaked := range []string{"payroll", "clients", "private", "report.json"} {
+		if strings.Contains(raw, leaked) {
+			t.Errorf("the report contains %q: %s", leaked, events[0].Exception[0].Value)
+		}
+	}
+	if events[0].Tags["output"] != "text" || events[0].Tags["command"] != "files upload" {
+		t.Errorf("tags %v", events[0].Tags)
+	}
+}
+
 // A panic is reported once with its stack, then still crashes the process.
 func TestTelemetryReportsAPanicOnce(t *testing.T) {
 	sentry := newFakeSentry(t)
