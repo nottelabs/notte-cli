@@ -45,7 +45,11 @@ func runStackCheck(cmd *cobra.Command, args []string) error {
 	if len(args) == 1 {
 		target = args[0]
 	}
-	prep, err := prepareStack(cmd, target)
+	cfg, selected, err := selectStack(target)
+	if err != nil {
+		return err
+	}
+	prep, err := prepareStack(cmd, cfg, selected)
 	if err != nil {
 		return err
 	}
@@ -89,12 +93,8 @@ func selectStack(target string) (*project.Config, []project.Function, error) {
 	return cfg, selected, nil
 }
 
-func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
-	cfg, selected, err := selectStack(target)
-	if err != nil {
-		return nil, err
-	}
-
+// prepareStack bundles and validates the selected functions of a stack.
+func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Function) (*prepared, error) {
 	// Bundling comes first because it needs nothing external. A syntax or
 	// layout problem is reported without ever touching the network.
 	unitConfig := make(map[string]project.FunctionConfig, len(selected))
@@ -188,9 +188,13 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 			continue
 		}
 		fn := byName[results[i].Name]
-		// An ID in a project has a slash, which becomes a directory, so no two
-		// IDs share an artifact path.
+		// A project's artifacts go under projects/, a directory of their own:
+		// an ID's slash becomes a directory, which must never be a path an
+		// artifact outside projects (<name>.py) already uses.
 		artifactPath := filepath.Join(buildDir, filepath.FromSlash(results[i].Name)+".py")
+		if fn.Project != nil {
+			artifactPath = filepath.Join(buildDir, "projects", filepath.FromSlash(results[i].Name)+".py")
+		}
 		if err := os.MkdirAll(filepath.Dir(artifactPath), 0o755); err != nil {
 			return nil, err
 		}

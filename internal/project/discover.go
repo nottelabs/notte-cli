@@ -479,16 +479,42 @@ func Select(functions []Function, target, functionsDir string) ([]Function, erro
 	if target == "" || target == "all" {
 		return functions, nil
 	}
-	target = strings.Trim(path.Clean(filepath.ToSlash(target)), "/")
-	// Typed with a slash, it is a path or an ID even once the functions
-	// directory is stripped: functions/report means the report at the top.
-	isPath := strings.Contains(target, "/")
-	if functionsDir != "" {
-		target = strings.TrimPrefix(target, path.Clean(filepath.ToSlash(functionsDir))+"/")
+	raw := filepath.ToSlash(target)
+	// Typed as a path (a slash, or a .py file), it is a path or an ID even
+	// once cleaned: ./report.py and functions/report mean the report at the
+	// top, never every project's report.
+	isPath := strings.Contains(raw, "/") || strings.HasSuffix(raw, ".py")
+	unit := func(s string) string {
+		return strings.TrimSuffix(strings.TrimSuffix(s, "/"+EntrypointName), ".py")
 	}
-	target = strings.TrimSuffix(strings.TrimSuffix(target, "/"+EntrypointName), ".py")
+	asTyped := unit(strings.Trim(path.Clean(raw), "/"))
+	target = asTyped
+	if dir := path.Clean(filepath.ToSlash(functionsDir)); functionsDir != "" {
+		target = strings.TrimPrefix(target, dir+"/")
+	}
 
 	var out []Function
+	if isPath {
+		// Literal IDs and paths first, so a folder name such as a[1] is not
+		// read as a pattern. The target as typed may be an ID that begins
+		// with the functions directory's name; refuse rather than guess.
+		var literal, typed []Function
+		for _, f := range functions {
+			if f.ID() == target || f.unitPath() == target {
+				literal = append(literal, f)
+			}
+			if asTyped != target && f.ID() == asTyped {
+				typed = append(typed, f)
+			}
+		}
+		if len(literal) > 0 && len(typed) > 0 {
+			return nil, fmt.Errorf("%q names both %s and %s; use the other's ID or a longer path",
+				raw, typed[0].Entrypoint, literal[0].Entrypoint)
+		}
+		if out = append(literal, typed...); len(out) > 0 {
+			return out, nil
+		}
+	}
 	for _, f := range functions {
 		var ok bool
 		var err error

@@ -61,15 +61,19 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	// A function in a project cannot be deployed at all yet. Said before
 	// validation, which needs credentials and tools that could fail first and
 	// hide the reason.
-	if _, selected, err := selectStack(target); err != nil {
+	// The same selection is then validated and deployed, so nothing the
+	// refusal did not see can be uploaded.
+	cfg, selected, err := selectStack(target)
+	if err != nil {
 		return err
-	} else if err := refuseProjectDeploys(selected); err != nil {
+	}
+	if err := refuseProjectDeploys(selected, cfg.Project.FunctionsDir); err != nil {
 		return err
 	}
 
 	// Validation runs first and in full. Uploading code that check would have
 	// rejected just moves the failure somewhere more expensive.
-	prep, err := prepareStack(cmd, target)
+	prep, err := prepareStack(cmd, cfg, selected)
 	if err != nil {
 		return err
 	}
@@ -298,7 +302,7 @@ const missingProjectAPI = `  The Notte API has no route an API key can use to li
 // project, before anything is uploaded. Deploying them outside their project
 // would leave them in the wrong place in the console and, since names are
 // only unique per project, could collide with another project's function.
-func refuseProjectDeploys(selected []project.Function) error {
+func refuseProjectDeploys(selected []project.Function, functionsDir string) error {
 	var inProjects []string
 	for _, fn := range selected {
 		if fn.Project != nil {
@@ -311,8 +315,8 @@ func refuseProjectDeploys(selected []project.Function) error {
 	}
 	return fmt.Errorf("cannot deploy functions in a function project yet, so nothing was uploaded:\n    %s\n%s\n"+
 		"  Select only functions outside projects, by path when a project has the same name:\n"+
-		"    notte stack deploy functions/<name>",
-		strings.Join(inProjects, "\n    "), missingProjectAPI)
+		"    notte stack deploy %s/<name>",
+		strings.Join(inProjects, "\n    "), missingProjectAPI, functionsDir)
 }
 
 // deployName is the name a function carries upstream.

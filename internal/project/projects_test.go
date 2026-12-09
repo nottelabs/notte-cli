@@ -280,3 +280,64 @@ func TestLoneLoginAtAProjectTopIsASingleFileFunction(t *testing.T) {
 		t.Fatalf("got %+v", fns)
 	}
 }
+
+// Typed as a path, a target is never widened to a bare name: ./quick.py is
+// the single-file quick at the top, not every project's quick.
+func TestPathTargetIsNeverABareName(t *testing.T) {
+	cfg := loadCfg(t, map[string]string{
+		"functions/quick.py":        fnBody,
+		"functions/a/project.toml":  "name = \"A\"\n",
+		"functions/a/quick/main.py": fnBody,
+	})
+	fns, _, err := DiscoverAll(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"./quick.py", "quick.py", "functions/quick.py"} {
+		sel, err := Select(fns, target, "functions")
+		if err != nil {
+			t.Fatalf("%s: %v", target, err)
+		}
+		if len(sel) != 1 || sel[0].ID() != "quick" {
+			t.Errorf("Select(%q) selected %d function(s), want only the top-level quick", target, len(sel))
+		}
+	}
+}
+
+// A project folder named like the functions directory makes functions/report
+// both a path (the top-level report) and an ID (the project's). Refused
+// rather than guessed; the longer path selects the project's.
+func TestAmbiguousPathAndIDIsRefused(t *testing.T) {
+	cfg := loadCfg(t, map[string]string{
+		"functions/report/main.py":           fnBody,
+		"functions/functions/project.toml":   "name = \"F\"\n",
+		"functions/functions/report/main.py": fnBody,
+	})
+	fns, _, err := DiscoverAll(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Select(fns, "functions/report", "functions"); err == nil || !strings.Contains(err.Error(), "names both") {
+		t.Fatalf("want an ambiguity error, got %v", err)
+	}
+	sel, err := Select(fns, "functions/functions/report", "functions")
+	if err != nil || len(sel) != 1 || sel[0].Project == nil {
+		t.Fatalf("the longer path should select the project's report: %v %+v", err, sel)
+	}
+}
+
+// A project folder may contain characters path.Match reads as a pattern.
+func TestLiteralIDWithPatternCharacters(t *testing.T) {
+	cfg := loadCfg(t, map[string]string{
+		"functions/a[1]/project.toml":   "name = \"A1\"\n",
+		"functions/a[1]/report/main.py": fnBody,
+	})
+	fns, _, err := DiscoverAll(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel, err := Select(fns, "a[1]/report", "functions")
+	if err != nil || len(sel) != 1 || sel[0].ID() != "a[1]/report" {
+		t.Fatalf("got %v %+v", err, sel)
+	}
+}

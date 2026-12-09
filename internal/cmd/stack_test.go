@@ -759,14 +759,14 @@ func TestDeployRefusesFunctionsInProjects(t *testing.T) {
 	outside := project.Function{Name: "hello", Entrypoint: "hello/main.py", Dir: true}
 	inside := project.Function{Name: "report", Entrypoint: "scrapers/report/main.py", Dir: true, Project: scrapers}
 
-	if err := refuseProjectDeploys([]project.Function{outside}); err != nil {
+	if err := refuseProjectDeploys([]project.Function{outside}, "src/jobs"); err != nil {
 		t.Fatalf("functions outside projects deploy as before: %v", err)
 	}
-	err := refuseProjectDeploys([]project.Function{outside, inside})
+	err := refuseProjectDeploys([]project.Function{outside, inside}, "src/jobs")
 	if err == nil {
 		t.Fatal("a function in a project must not be deployed")
 	}
-	for _, want := range []string{"scrapers/report", `"Scrapers"`, "nothing was uploaded", "/functions/projects", "project_id"} {
+	for _, want := range []string{"scrapers/report", `"Scrapers"`, "nothing was uploaded", "/functions/projects", "project_id", "notte stack deploy src/jobs/<name>"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Errorf("error should mention %q:\n%v", want, err)
 		}
