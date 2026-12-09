@@ -17,6 +17,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/nottelabs/notte-cli/internal/auth"
 )
 
 // buildNotte builds the CLI into a test-owned directory. The notte stack
@@ -123,12 +125,18 @@ func deleteFunctionSecret(t *testing.T, base, name string) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	base = strings.TrimRight(base, "/")
+	// The credential the CLI used: NOTTE_API_KEY_FILE wins over NOTTE_API_KEY.
+	key, _, err := auth.GetAPIKey("")
+	if err != nil {
+		t.Logf("Warning: no credential to delete secret %s: %v", name, err)
+		return
+	}
 	do := func(method, url string) (*http.Response, error) {
 		req, err := http.NewRequestWithContext(ctx, method, url, nil)
 		if err != nil {
 			return nil, err
 		}
-		req.Header.Set("Authorization", "Bearer "+os.Getenv("NOTTE_API_KEY"))
+		req.Header.Set("Authorization", "Bearer "+key)
 		return http.DefaultClient.Do(req)
 	}
 	resp, err := do(http.MethodGet, base+"/secrets?namespace=function_env")
