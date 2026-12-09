@@ -307,9 +307,19 @@ func checkCollisions(order []string, mods map[string]*module) error {
 
 	for _, p := range order {
 		m := mods[p]
+		// What this module bound so far, in source order. Hoisting moves a
+		// column-zero import above everything else, so an import rebinding a
+		// name bound earlier in the same module would run first and lose.
+		local := map[string]owner{}
 		for i, s := range m.stmts {
 			if !m.places[i].module {
 				continue
+			}
+			hoisted := false
+			if !m.places[i].nested {
+				if im, ok := ParseImport(s); ok && (im.Kind == ImportAbsolute || im.Kind == ImportFrom) {
+					hoisted = true
+				}
 			}
 			h, isHeader := splitHeader(s.Text)
 			if isHeader && h.match && len(order) > 1 {
@@ -319,6 +329,20 @@ func checkCollisions(order []string, mods map[string]*module) error {
 					"move it into a function")
 			}
 			for _, b := range moduleBindings(s, h, isHeader) {
+				if before, ok := local[b.name]; ok && hoisted && (b.ident == "" || before.ident != b.ident) {
+					return errAt(p, s.StartLine,
+						fmt.Sprintf("this import rebinds %q, which line %d already bound; imports are moved to the top of the bundle, so it would run first and line %d would win",
+							b.name, before.line, before.line),
+						"import it under another name, or move it above line "+fmt.Sprint(before.line))
+				}
+				if before, ok := local[b.name]; ok && before.ident != b.ident {
+					// Bound to different things in this module: no later
+					// import may be hoisted over that, even an identical one,
+					// so the name stays marked from its first conflict on.
+					local[b.name] = owner{path: p, line: before.line}
+				} else if !ok {
+					local[b.name] = owner{path: p, line: s.StartLine, ident: b.ident}
+				}
 				prev, dup := seen[b.name]
 				if dup && prev.path != p && (b.ident == "" || b.ident != prev.ident) {
 					if b.ident != "" && prev.ident != "" {

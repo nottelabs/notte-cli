@@ -269,9 +269,29 @@ func typeAliasTarget(text string) string {
 }
 
 // walrusTargets covers `if (found := f()):` and friends at module level.
+//
+// String contents are text, so `":="` inside one is skipped. An f-string (or
+// t-string) is the exception: its replacement fields are expressions, and a
+// walrus there binds at module level. Where such a field ends is hard to tell
+// without a real tokenizer (a field may reuse the outer quote since Python
+// 3.12, and a format spec may hold a quote as a fill character), so from the
+// first f-string on, the rest of the statement is searched with no string
+// handling. That can only over-report, which refuses a bundle; it never lets
+// a real collision through.
 func walrusTargets(text string) []string {
+	return walrusScan(text, true)
+}
+
+func walrusScan(text string, skipStrings bool) []string {
 	var out []string
 	for i := 0; i+1 < len(text); i++ {
+		if c := text[i]; skipStrings && (c == '"' || c == '\'') {
+			if isFormattedString(text, i) {
+				return append(out, walrusScan(text[i:], false)...)
+			}
+			i = stringEnd(text, i) - 1
+			continue
+		}
 		if text[i] != ':' || text[i+1] != '=' {
 			continue
 		}
@@ -288,6 +308,44 @@ func walrusTargets(text string) []string {
 		}
 	}
 	return out
+}
+
+// stringEnd is the index just past the closing quote of the plain (not
+// formatted) string literal opening at text[i]. A backslash always takes the
+// next byte with it, in raw strings too (r"\"" is one string), so the closing
+// quote is never one that was escaped. An unterminated literal runs to the end
+// of text.
+func stringEnd(text string, i int) int {
+	q := text[i]
+	n := 1
+	if i+2 < len(text) && text[i+1] == q && text[i+2] == q {
+		n = 3
+	}
+	closing := strings.Repeat(string(q), n)
+	for j := i + n; j < len(text); j++ {
+		if text[j] == '\\' {
+			j++
+			continue
+		}
+		if strings.HasPrefix(text[j:], closing) {
+			return j + n
+		}
+	}
+	return len(text)
+}
+
+// isFormattedString reports whether the literal opening at text[i] has an f or
+// t among its prefix letters (f"", rf"", Fr"", t""). The prefix must start a
+// token: in `if"x"` the f belongs to the keyword.
+func isFormattedString(text string, i int) bool {
+	j := i
+	for j > 0 && strings.IndexByte("rRbBuUfFtT", text[j-1]) >= 0 {
+		j--
+	}
+	if j > 0 && isIdentByte(text[j-1]) {
+		return false
+	}
+	return strings.ContainsAny(text[j:i], "fFtT")
 }
 
 // splitTargets pulls plain identifiers out of a possibly-tupled target list.

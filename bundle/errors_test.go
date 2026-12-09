@@ -385,10 +385,11 @@ func TestPackageImportErrorKeepsItsCause(t *testing.T) {
 }
 
 // A module sharing an import with another must not take the name over: a
-// later rebind in either module is still checked against the other.
+// later rebind in either module is still checked against the other. (A later
+// import rebinding it is refused earlier, by the hoisting rule.)
 func TestRebindAfterSharedImportCollides(t *testing.T) {
 	msg := wantErr(t, map[string]string{
-		"fn/main.py":   "import json as codec\nfrom .helper import helper\nimport math as codec\n\n\ndef run():\n    return helper()\n",
+		"fn/main.py":   "import json as codec\nfrom .helper import helper\ncodec = None\n\n\ndef run():\n    return helper()\n",
 		"fn/helper.py": "import json as codec\n\n\ndef helper():\n    return codec.dumps(1)\n",
 	})
 	mustContain(t, msg, "codec", "fn/helper.py", "fn/main.py")
@@ -415,4 +416,98 @@ func TestNonASCIIModuleNameIsFlattened(t *testing.T) {
 	if strings.Contains(res.Code, ".café") || !strings.Contains(res.Code, "value = 1") {
 		t.Fatalf("helper not inlined:\n%s", res.Code)
 	}
+}
+
+// wantOK bundles and requires success, returning the artifact.
+func wantOK(t *testing.T, files map[string]string) string {
+	t.Helper()
+	res, err := Bundle(mapFS(files), "fn/main.py", Options{})
+	if err != nil {
+		t.Fatalf("expected a bundle, got %v", err)
+	}
+	return res.Code
+}
+
+// Hoisting moves column-zero imports above everything else and sorts them, so
+// an import that rebinds a name the same module bound earlier would run first
+// and lose. In the source `codec` ends up as json; sorted, it would be math.
+func TestHoistedImportRebindingAnEarlierImportIsRefused(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py": "import math as codec\nimport json as codec\n\n\ndef run():\n    return codec.dumps(1)\n",
+	})
+	mustContain(t, msg, "fn/main.py:2", "codec", "line 1")
+}
+
+// The same hazard with an ordinary binding before the import: hoisted, the
+// import would run first and the assignment would win.
+func TestHoistedImportAfterAnAssignmentIsRefused(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py": "json = None\nimport json\n\n\ndef run():\n    return json.dumps(1)\n",
+	})
+	mustContain(t, msg, "fn/main.py:2", "json", "line 1")
+}
+
+// Rebinding after the import keeps its order once hoisted, and a repeated
+// identical import changes nothing.
+func TestRebindAfterHoistedImportIsAllowed(t *testing.T) {
+	wantOK(t, map[string]string{
+		"fn/main.py": "import json\nimport json\njson = json\n\n\ndef run():\n    return json.dumps(1)\n",
+	})
+}
+
+// `:=` inside an ordinary string is text, not an assignment expression, so it
+// must not be reported as binding a name.
+func TestWalrusInsideAStringIsNotABinding(t *testing.T) {
+	wantOK(t, map[string]string{
+		"fn/main.py":   "from .helper import helper\n\nstatus = 1\n\n\ndef run():\n    return helper(), status\n",
+		"fn/helper.py": "MESSAGE = \"status := ready\"\nOTHER = '''status := x'''\nRAW = r'status := \\' '\n\n\ndef helper():\n    return MESSAGE, OTHER, RAW\n",
+	})
+}
+
+// A walrus in an f-string replacement field does bind at module level.
+func TestWalrusInsideAnFStringFieldIsABinding(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from .helper import helper\n\nstatus = 1\n\n\ndef run():\n    return helper(), status\n",
+		"fn/helper.py": "MESSAGE = f\"{(status := 2)}\"\n\n\ndef helper():\n    return MESSAGE\n",
+	})
+	mustContain(t, msg, "status", "fn/helper.py", "fn/main.py")
+}
+
+// An apostrophe in an f-string's literal text is not a string delimiter, so
+// it must not hide a walrus in a replacement field after it.
+func TestWalrusAfterAnApostropheInAnFStringIsABinding(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from .helper import helper\n\nstatus = 1\n\n\ndef run():\n    return helper(), status\n",
+		"fn/helper.py": "MESSAGE = f\"It's {(status := 2)}\"\n\n\ndef helper():\n    return MESSAGE\n",
+	})
+	mustContain(t, msg, "status", "fn/helper.py", "fn/main.py")
+}
+
+// A conditional import identical to the hoisted one must not hide the earlier
+// assignment: hoisted, the import would still run before `json = None`.
+func TestConditionalImportDoesNotHideAnEarlierBinding(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py": "json = None\nif False:\n    import json\nimport json\n\n\ndef run():\n    return json\n",
+	})
+	mustContain(t, msg, "fn/main.py:4", "json")
+}
+
+// Since Python 3.12 a replacement field may reuse the f-string's own quote.
+// That quote does not end the f-string, so the walrus after it still binds.
+func TestWalrusAfterAReusedQuoteInAnFStringFieldIsABinding(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from .helper import helper\n\nstatus = 1\n\n\ndef run():\n    return helper(), status\n",
+		"fn/helper.py": "MESSAGE = f\"{ \"x\" and (status := 2)}\"\n\n\ndef helper():\n    return MESSAGE\n",
+	})
+	mustContain(t, msg, "status", "fn/helper.py", "fn/main.py")
+}
+
+// A quote in an f-string's format spec is a fill character, not a string, so
+// it must not hide a walrus later in the statement.
+func TestWalrusAfterAQuoteInAnFStringFormatSpecIsABinding(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from .helper import helper\n\nstatus = 1\n\n\ndef run():\n    return helper(), status\n",
+		"fn/helper.py": "VALUE = (f\"{1:'>4}\", (status := 2))\n\n\ndef helper():\n    return VALUE\n",
+	})
+	mustContain(t, msg, "status", "fn/helper.py", "fn/main.py")
 }
