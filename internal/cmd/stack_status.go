@@ -117,22 +117,21 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 
 	PrintInfo(fmt.Sprintf("environment: %s\n", env))
 	for _, r := range rows {
-		if r.Project != "" {
-			// Projects are not deployable yet, so this is always "not
-			// deployed"; saying which project explains why.
-			PrintInfo(fmt.Sprintf("  + %-24s not deployed to %s (in project %q, see `notte stack deploy`)", r.Name, env, r.Project))
-			continue
-		}
+		var line string
 		switch r.State {
 		case "up to date":
-			PrintInfo(fmt.Sprintf("  ✓ %-24s %s", r.Name, r.Version))
+			line = fmt.Sprintf("  ✓ %-24s %s", r.Name, r.Version)
 		case "drifted":
-			PrintInfo(fmt.Sprintf("  ✗ %-24s drifted from %s", r.Name, r.Version))
+			line = fmt.Sprintf("  ✗ %-24s drifted from %s", r.Name, r.Version)
 		case "not deployed":
-			PrintInfo(fmt.Sprintf("  + %-24s not deployed to %s", r.Name, env))
+			line = fmt.Sprintf("  + %-24s not deployed to %s", r.Name, env)
 		default:
-			PrintInfo(fmt.Sprintf("  ! %-24s %s", r.Name, r.Problem))
+			line = fmt.Sprintf("  ! %-24s %s", r.Name, r.Problem)
 		}
+		if r.Project != "" {
+			line += fmt.Sprintf(" (project %q)", r.Project)
+		}
+		PrintInfo(line)
 	}
 	for _, path := range orphaned {
 		PrintInfo(fmt.Sprintf("  ? %-24s in the lockfile but not on disk (renamed or removed)", path))

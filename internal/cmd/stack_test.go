@@ -822,9 +822,12 @@ func TestProjectFunctionBundlesSharedCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	selected, err := project.Select(functions, "scrapers/report")
+	selected, err := project.Select(functions, "scrapers/report", cfg.Project.FunctionsDir)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if len(selected) != 1 || selected[0].ID() != "scrapers/report" || selected[0].Project == nil {
+		t.Fatalf("expected the project's report, got %+v", selected)
 	}
 	res, err := bundle.Bundle(os.DirFS(cfg.FunctionsPath()), selected[0].Entrypoint, bundle.Options{})
 	if err != nil {

@@ -189,13 +189,17 @@ func TestProjectFunctionUsesItsSettingsFile(t *testing.T) {
 	}
 }
 
+// A target with a slash selects one function by its ID or its path, never a
+// namesake elsewhere: a/report must not also deploy the report outside it.
 func TestSelectWithProjects(t *testing.T) {
 	cfg := loadCfg(t, map[string]string{
 		"functions/a/project.toml":       "name = \"A\"\n",
 		"functions/a/report/main.py":     fnBody,
 		"functions/a/other/main.py":      fnBody,
+		"functions/a/group/deep/main.py": fnBody,
 		"functions/b/project.toml":       "name = \"B\"\n",
 		"functions/b/report/main.py":     fnBody,
+		"functions/report/main.py":       fnBody,
 		"functions/auth/bluesky/main.py": fnBody,
 	})
 	fns, _, err := DiscoverAll(cfg)
@@ -203,15 +207,19 @@ func TestSelectWithProjects(t *testing.T) {
 		t.Fatal(err)
 	}
 	for target, want := range map[string]string{
-		"report":                     "a/report b/report",
-		"a/report":                   "a/report",
-		"functions/a/report":         "a/report",
-		"functions/a/report/main.py": "a/report",
-		"a/*":                        "a/other a/report",
-		"bluesky":                    "bluesky",
-		"functions/auth/bluesky":     "bluesky",
+		"report":                         "a/report b/report report",
+		"a/report":                       "a/report",
+		"functions/a/report":             "a/report",
+		"functions/a/report/main.py":     "a/report",
+		"./functions/a/report/":          "a/report",
+		"a/*":                            "a/deep a/other a/report",
+		"functions/a/group/deep/main.py": "a/deep",
+		"a/deep":                         "a/deep",
+		"bluesky":                        "bluesky",
+		"functions/auth/bluesky":         "bluesky",
+		"functions/report":               "report",
 	} {
-		sel, err := Select(fns, target)
+		sel, err := Select(fns, target, "functions")
 		if err != nil {
 			t.Fatalf("%s: %v", target, err)
 		}
@@ -222,5 +230,53 @@ func TestSelectWithProjects(t *testing.T) {
 		if got := strings.Join(ids, " "); got != want {
 			t.Errorf("Select(%q) = %q, want %q", target, got, want)
 		}
+	}
+}
+
+// The hint for a [functions.<name>] block names the settings file each
+// function would really read, including <name>.toml for a single-file one and
+// every project that has the name.
+func TestCentralBlockHintNamesEverySettingsFile(t *testing.T) {
+	err := discoverErr(t, map[string]string{
+		"notte.toml":                "[project]\nname=\"d\"\n\n[functions.quick]\ndescription = \"x\"\n",
+		"functions/a/project.toml":  "name = \"A\"\n",
+		"functions/a/quick.py":      fnBody,
+		"functions/b/project.toml":  "name = \"B\"\n",
+		"functions/b/quick/main.py": fnBody,
+	})
+	if err == nil {
+		t.Fatal("expected an error")
+	}
+	for _, want := range []string{"functions/a/quick.toml", "functions/b/quick/function.toml"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error should name %s: %v", want, err)
+		}
+	}
+}
+
+// project.py at a project's top would read project.toml as its settings.
+func TestProjectPyAtAProjectTopIsRefused(t *testing.T) {
+	err := discoverErr(t, map[string]string{
+		"functions/a/project.toml": "name = \"A\"\n",
+		"functions/a/project.py":   fnBody,
+	})
+	if err == nil || !strings.Contains(err.Error(), "project.toml") {
+		t.Fatalf("got %v", err)
+	}
+}
+
+// At a project's top a lone login.py is a single-file function, as at the top
+// of functions/, not half a connector.
+func TestLoneLoginAtAProjectTopIsASingleFileFunction(t *testing.T) {
+	cfg := loadCfg(t, map[string]string{
+		"functions/a/project.toml": "name = \"A\"\n",
+		"functions/a/login.py":     fnBody,
+	})
+	fns, _, err := DiscoverAll(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fns) != 1 || fns[0].ID() != "a/login" {
+		t.Fatalf("got %+v", fns)
 	}
 }

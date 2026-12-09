@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -33,6 +34,15 @@ func (f Function) ID() string {
 		return f.Name
 	}
 	return f.Project.Dir + "/" + f.Name
+}
+
+// unitPath is the function's path under the functions directory, without
+// main.py or .py: auth/bluesky, scrapers/report, quick.
+func (f Function) unitPath() string {
+	if f.Dir {
+		return path.Dir(f.Entrypoint)
+	}
+	return strings.TrimSuffix(f.Entrypoint, ".py")
 }
 
 // projectDir is the function's project folder, "" outside any.
@@ -192,20 +202,28 @@ func (w walker) walk(rel string, proj *Project) error {
 			if err := validateName(stem); err != nil {
 				return err
 			}
+			// Its settings file would be project.toml, the project's own.
+			if proj != nil && name == strings.TrimSuffix(ProjectMarker, ".toml")+".py" {
+				return fmt.Errorf("%s: a function at the top of a project cannot be named %q, whose settings file would be the project's %s; rename it",
+					child, strings.TrimSuffix(name, ".py"), ProjectMarker)
+			}
 			*functions = append(*functions, Function{Name: stem, Entrypoint: child, Project: proj})
 			continue
 		}
 
-		kind, err := classify(root, child)
-		if err != nil {
-			return err
-		}
+		// The marker is read first: at a project's top, login.py alone is a
+		// single-file function, not half a connector.
 		childProj, err := loadProject(root, child)
 		if err != nil {
 			return err
 		}
-		if childProj != nil {
-			if kind != unitNone {
+		kind := unitNone
+		if childProj == nil {
+			if kind, err = classify(root, child); err != nil {
+				return err
+			}
+		} else {
+			if isUnit(root, child) {
 				return fmt.Errorf("%s has %s but is itself a function or connector; a project is a folder of them",
 					child, ProjectMarker)
 			}
@@ -288,6 +306,16 @@ const (
 	unitFunction
 	unitConnector
 )
+
+// isUnit reports whether a directory has a function's or a connector's
+// entrypoints, without classify's errors for half a connector.
+func isUnit(root, rel string) bool {
+	has := func(name string) bool {
+		_, err := os.Stat(path.Join(root, rel, name))
+		return err == nil
+	}
+	return has(EntrypointName) || (has(LoginEntrypoint) && has(VerifierEntrypoint))
+}
 
 // classify decides what a directory is from the entrypoints it contains.
 //
@@ -375,12 +403,14 @@ func validateName(name string) error {
 // catalog description that silently never applies.
 func checkUnknownConfig(cfg *Config, functions []Function, connectors []Connector) error {
 	haveFn := make(map[string]bool, len(functions))
-	inProject := map[string]string{}
+	// The settings file each function in a project would use, by name. A name
+	// may be in several projects.
+	inProject := map[string][]string{}
 	for _, f := range functions {
 		if f.Project == nil {
 			haveFn[f.Name] = true
 		} else {
-			inProject[f.Name] = path.Dir(f.Entrypoint)
+			inProject[f.Name] = append(inProject[f.Name], cfg.relative(cfg.sidecarPath(f)))
 		}
 	}
 	haveConn := make(map[string]bool, len(connectors))
@@ -394,11 +424,11 @@ func checkUnknownConfig(cfg *Config, functions []Function, connectors []Connecto
 	for name := range cfg.Functions {
 		switch {
 		case haveFn[name]:
-		case inProject[name] != "":
+		case len(inProject[name]) > 0:
 			// Names repeat across projects, so a block keyed by name alone
 			// cannot say which function it means.
-			projectBlocks = append(projectBlocks, fmt.Sprintf("[functions.%s] (move it to %s/%s)",
-				name, inProject[name], FunctionSidecar))
+			projectBlocks = append(projectBlocks, fmt.Sprintf("[functions.%s] (move it to %s)",
+				name, strings.Join(inProject[name], " or ")))
 		default:
 			unknown = append(unknown, name)
 		}
@@ -441,26 +471,31 @@ func IsTestFile(p string) bool {
 // Select filters functions by a target: a name, a glob, a path, or "all".
 //
 // A bare name or glob matches function names, in every project. A target with
-// a slash is a path or an ID: it matches a function whose ID it ends with
-// (functions/scrapers/report and scrapers/report both select the project
-// scrapers' report), or a glob over IDs such as scrapers/*.
-func Select(functions []Function, target string) ([]Function, error) {
+// a slash matches a function's ID (scrapers/report, or a glob such as
+// scrapers/*) or its path under the functions directory (auth/bluesky,
+// scrapers/report/main.py). A path may start with the functions directory
+// itself, so shell completion on the tree works.
+func Select(functions []Function, target, functionsDir string) ([]Function, error) {
 	if target == "" || target == "all" {
 		return functions, nil
 	}
-	// A path is accepted so shell completion on the tree works.
-	target = strings.TrimSuffix(strings.TrimSuffix(strings.Trim(target, "/"), "/"+EntrypointName), ".py")
+	target = strings.Trim(path.Clean(filepath.ToSlash(target)), "/")
+	// Typed with a slash, it is a path or an ID even once the functions
+	// directory is stripped: functions/report means the report at the top.
+	isPath := strings.Contains(target, "/")
+	if functionsDir != "" {
+		target = strings.TrimPrefix(target, path.Clean(filepath.ToSlash(functionsDir))+"/")
+	}
+	target = strings.TrimSuffix(strings.TrimSuffix(target, "/"+EntrypointName), ".py")
 
 	var out []Function
 	for _, f := range functions {
 		var ok bool
 		var err error
-		if !strings.Contains(target, "/") {
+		if !isPath {
 			ok, err = path.Match(target, f.Name)
 		} else if ok, err = path.Match(target, f.ID()); err == nil && !ok {
-			// A longer path, such as functions/auth/bluesky for the function
-			// bluesky in the grouping folder auth.
-			ok = strings.HasSuffix("/"+target, "/"+f.ID())
+			ok, err = path.Match(target, f.unitPath())
 		}
 		if err != nil {
 			return nil, fmt.Errorf("invalid pattern %q: %w", target, err)

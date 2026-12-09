@@ -58,6 +58,15 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	if len(args) == 1 {
 		target = args[0]
 	}
+	// A function in a project cannot be deployed at all yet. Said before
+	// validation, which needs credentials and tools that could fail first and
+	// hide the reason.
+	if _, selected, err := selectStack(target); err != nil {
+		return err
+	} else if err := refuseProjectDeploys(selected); err != nil {
+		return err
+	}
+
 	// Validation runs first and in full. Uploading code that check would have
 	// rejected just moves the failure somewhere more expensive.
 	prep, err := prepareStack(cmd, target)
@@ -67,9 +76,6 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	if prep.failed > 0 {
 		reportChecked(prep.results, prep.failed)
 		return fmt.Errorf("%d function(s) failed validation; nothing was uploaded", prep.failed)
-	}
-	if err := refuseProjectDeploys(prep.selected); err != nil {
-		return err
 	}
 
 	lock, err := project.LoadLock(prep.cfg.Root)
@@ -304,7 +310,8 @@ func refuseProjectDeploys(selected []project.Function) error {
 		return nil
 	}
 	return fmt.Errorf("cannot deploy functions in a function project yet, so nothing was uploaded:\n    %s\n%s\n"+
-		"  Deploy the functions outside projects by name: notte stack deploy <name>",
+		"  Select only functions outside projects, by path when a project has the same name:\n"+
+		"    notte stack deploy functions/<name>",
 		strings.Join(inProjects, "\n    "), missingProjectAPI)
 }
 

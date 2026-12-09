@@ -72,17 +72,25 @@ type prepared struct {
 	failed    int
 }
 
-func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
+// selectStack loads the stack and the functions a target selects.
+func selectStack(target string) (*project.Config, []project.Function, error) {
 	cfg, err := loadStack()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-
 	functions, err := project.Discover(cfg)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	selected, err := project.Select(functions, target)
+	selected, err := project.Select(functions, target, cfg.Project.FunctionsDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	return cfg, selected, nil
+}
+
+func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
+	cfg, selected, err := selectStack(target)
 	if err != nil {
 		return nil, err
 	}
@@ -180,8 +188,12 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 			continue
 		}
 		fn := byName[results[i].Name]
-		// An ID in a project has a slash; the artifact stays one file.
-		artifactPath := filepath.Join(buildDir, strings.ReplaceAll(results[i].Name, "/", "__")+".py")
+		// An ID in a project has a slash, which becomes a directory, so no two
+		// IDs share an artifact path.
+		artifactPath := filepath.Join(buildDir, filepath.FromSlash(results[i].Name)+".py")
+		if err := os.MkdirAll(filepath.Dir(artifactPath), 0o755); err != nil {
+			return nil, err
+		}
 		if err := os.WriteFile(artifactPath, []byte(res.Code), 0o644); err != nil {
 			return nil, err
 		}
@@ -207,9 +219,13 @@ func prepareStack(cmd *cobra.Command, target string) (*prepared, error) {
 		// that is a separate decision. Checking that a payload names
 		// parameters run() actually takes costs nothing and catches the typo
 		// that would otherwise surface as a failed invocation.
-		scenarios, err := project.LoadScenarios(cfg, path.Dir(fn.Entrypoint))
-		if err != nil {
-			return nil, err
+		// Only a directory function has its own tests/ directory. The folder
+		// around a single-file function is shared with its neighbours.
+		var scenarios []project.Scenario
+		if fn.Dir {
+			if scenarios, err = project.LoadScenarios(cfg, path.Dir(fn.Entrypoint)); err != nil {
+				return nil, err
+			}
 		}
 		results[i].Scenarios = len(scenarios)
 		for _, sc := range scenarios {
