@@ -1,6 +1,9 @@
 package bundle
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // parseOne scans a single statement and parses it as an import.
 func parseOne(t *testing.T, src string) Import {
@@ -232,5 +235,92 @@ func TestExternalImportsDeduplicates(t *testing.T) {
 	code := "import requests\nimport requests\nfrom requests import get\n\n\ndef run():\n    return 1\n"
 	if got := ExternalImports(code); !equal(got, []string{"requests"}) {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// Python accepts space, tab and form feed between tokens, and needs no space
+// at all next to a dot, a bracket or a star.
+func TestParseImportAcceptsPythonWhitespace(t *testing.T) {
+	cases := []struct {
+		src    string
+		kind   ImportKind
+		level  int
+		module string
+		names  []string
+	}{
+		{"from\t.helper import value\n", ImportRelative, 1, "helper", []string{"value"}},
+		{"from .helper\timport\tvalue\n", ImportRelative, 1, "helper", []string{"value"}},
+		{"from\f.helper import value as\tv\n", ImportRelative, 1, "helper", []string{"v"}},
+		{"from .helper import\t(value)\n", ImportRelative, 1, "helper", []string{"value"}},
+		{"from .helper import(value)\n", ImportRelative, 1, "helper", []string{"value"}},
+		{"from.helper import value\n", ImportRelative, 1, "helper", []string{"value"}},
+		{"from .import value\n", ImportRelative, 1, "", []string{"value"}},
+		{"from . . helper import value\n", ImportRelative, 2, "helper", []string{"value"}},
+		{"from ...helper import value\n", ImportRelative, 3, "helper", []string{"value"}},
+		{"from os . path import join\n", ImportFrom, 0, "os.path", []string{"join"}},
+		{"import\tjson\n", ImportAbsolute, 0, "", []string{"json"}},
+		{"import\fjson ,\tre\tas\tregex\n", ImportAbsolute, 0, "", []string{"json", "regex"}},
+		{"from\t__future__\timport\tannotations\n", ImportFuture, 0, "__future__", []string{"annotations"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.src, func(t *testing.T) {
+			im := parseOne(t, tc.src)
+			if im.Kind != tc.kind || im.Level != tc.level || im.Module != tc.module {
+				t.Fatalf("got kind=%v level=%d module=%q", im.Kind, im.Level, im.Module)
+			}
+			if got := im.Bindings(); !equal(got, tc.names) {
+				t.Fatalf("bindings = %q, want %q", got, tc.names)
+			}
+		})
+	}
+
+	im := parseOne(t, "from .helper import*\n")
+	if im.Kind != ImportRelative || !im.Star {
+		t.Fatalf("star import: got kind=%v star=%v", im.Kind, im.Star)
+	}
+}
+
+// Words that merely start with a keyword are not imports.
+func TestParseImportNeedsAKeywordBoundary(t *testing.T) {
+	for _, src := range []string{"importlib.reload(x)\n", "from_x = 1\n", "imported = 1\n", "fromage = 1\n"} {
+		stmts := Scan(src)
+		if _, ok := ParseImport(stmts[0]); ok {
+			t.Fatalf("%q parsed as an import", src)
+		}
+	}
+}
+
+// End to end: a tab after `from` must still pull the helper in and drop the
+// relative import.
+func TestTabSeparatedRelativeImportIsFlattened(t *testing.T) {
+	res, err := Bundle(mapFS(map[string]string{
+		"fn/main.py":   "from\t.helper\timport\tvalue\n\n\ndef run():\n    return value\n",
+		"fn/helper.py": "value = 1\n",
+	}), "fn/main.py", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(res.Code, ".helper") || !strings.Contains(res.Code, "value = 1") {
+		t.Fatalf("helper not inlined:\n%s", res.Code)
+	}
+}
+
+func TestTopLevelBindingsMoreForms(t *testing.T) {
+	cases := []struct {
+		src  string
+		want []string
+	}{
+		{"def\tclean(x):\n    return x\n", []string{"clean"}},
+		{"for\titem\tin [1]:\n    pass\n", []string{"item"}},
+		{"with open(f)\tas\tfh:\n    pass\n", []string{"fh"}},
+		{"A, *REST = 1, 2\n", []string{"A", "REST"}},
+		{"type Alias = int\n", []string{"Alias"}},
+		{"type Pair[T] = tuple[T, T]\n", []string{"Pair"}},
+		{"type = 1\n", []string{"type"}},
+	}
+	for _, tc := range cases {
+		if got := bindingsOf(t, tc.src); !equal(got, tc.want) {
+			t.Fatalf("%q: got %q, want %q", tc.src, got, tc.want)
+		}
 	}
 }

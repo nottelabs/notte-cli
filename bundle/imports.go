@@ -60,39 +60,94 @@ func (im Import) Bindings() []string {
 
 // ParseImport reads an import statement, or reports false if the statement is
 // not one. Input is Stmt.Text, so continuations are already joined.
+//
+// It reads tokens the way Python does: space, tab and form feed all separate
+// them, and none is needed next to a dot, a bracket or a star, so
+// `from.helper import(value)` and `from\t.helper import value` are the same
+// import as `from .helper import value`.
 func ParseImport(s Stmt) (Import, bool) {
-	text := s.Text
-	switch {
-	case strings.HasPrefix(text, "import "):
-		names, star := parseNameList(text[len("import "):])
+	text := strings.TrimLeft(s.Text, pySpace)
+	if rest, ok := cutKeyword(text, "import"); ok {
+		if strings.TrimLeft(rest, pySpace) == rest {
+			return Import{}, false // `import(` and `import*` are not Python
+		}
+		names, star := parseNameList(rest)
 		return Import{Kind: ImportAbsolute, Names: names, Star: star, Stmt: s}, true
-	case strings.HasPrefix(text, "from "):
-		rest := text[len("from "):]
-		idx := strings.Index(rest, " import ")
-		if idx < 0 {
+	}
+	rest, ok := cutKeyword(text, "from")
+	if !ok {
+		return Import{}, false
+	}
+
+	// Leading dots, which may be spaced apart: `from . . x` is level 2.
+	level := 0
+	for {
+		rest = strings.TrimLeft(rest, pySpace)
+		if !strings.HasPrefix(rest, ".") {
+			break
+		}
+		level++
+		rest = rest[1:]
+	}
+
+	// Dotted module name, then the import keyword. `import` cannot be a
+	// module name, so meeting it ends the name: that is what makes
+	// `from .import x` and `from . import x` parse.
+	var parts []string
+	for {
+		rest = strings.TrimLeft(rest, pySpace)
+		if tail, ok := cutKeyword(rest, "import"); ok {
+			rest = tail
+			break
+		}
+		if len(parts) > 0 {
+			if !strings.HasPrefix(rest, ".") {
+				return Import{}, false
+			}
+			rest = strings.TrimLeft(rest[1:], pySpace)
+		}
+		end := 0
+		for end < len(rest) && isIdentByte(rest[end]) {
+			end++
+		}
+		if !isIdentifier(rest[:end]) {
 			return Import{}, false
 		}
-		spec := strings.TrimSpace(rest[:idx])
-		names, star := parseNameList(rest[idx+len(" import "):])
-
-		level := 0
-		for level < len(spec) && spec[level] == '.' {
-			level++
-		}
-		module := strings.TrimSpace(spec[level:])
-
-		im := Import{Level: level, Module: module, Names: names, Star: star, Stmt: s}
-		switch {
-		case module == "__future__" && level == 0:
-			im.Kind = ImportFuture
-		case level > 0:
-			im.Kind = ImportRelative
-		default:
-			im.Kind = ImportFrom
-		}
-		return im, true
+		parts = append(parts, rest[:end])
+		rest = rest[end:]
 	}
-	return Import{}, false
+	if level == 0 && len(parts) == 0 {
+		return Import{}, false
+	}
+	module := strings.Join(parts, ".")
+	names, star := parseNameList(rest)
+
+	im := Import{Level: level, Module: module, Names: names, Star: star, Stmt: s}
+	switch {
+	case module == "__future__" && level == 0:
+		im.Kind = ImportFuture
+	case level > 0:
+		im.Kind = ImportRelative
+	default:
+		im.Kind = ImportFrom
+	}
+	return im, true
+}
+
+// pySpace is the whitespace Python allows between tokens on one line.
+const pySpace = " \t\f"
+
+// cutKeyword reports whether text starts with keyword as a whole word, and
+// returns what follows it.
+func cutKeyword(text, keyword string) (string, bool) {
+	if !strings.HasPrefix(text, keyword) {
+		return "", false
+	}
+	rest := text[len(keyword):]
+	if rest != "" && isIdentByte(rest[0]) {
+		return "", false
+	}
+	return rest, true
 }
 
 // parseNameList reads the comma-separated tail of an import statement,
@@ -106,16 +161,24 @@ func parseNameList(s string) ([]Name, bool) {
 	star := false
 	for _, part := range strings.Split(s, ",") {
 		fields := strings.Fields(part)
-		switch {
-		case len(fields) == 0:
+		if len(fields) == 0 {
 			continue
-		case fields[0] == "*":
-			star = true
-		case len(fields) >= 3 && fields[1] == "as":
-			names = append(names, Name{Name: fields[0], Alias: fields[2]})
-		default:
-			names = append(names, Name{Name: fields[0]})
 		}
+		if fields[0] == "*" {
+			star = true
+			continue
+		}
+		// A dotted name may be spaced (`os . path`); its pieces rejoin
+		// without the spaces, up to an `as`.
+		name, alias := "", ""
+		for i, f := range fields {
+			if f == "as" && i+1 < len(fields) {
+				alias = fields[i+1]
+				break
+			}
+			name += f
+		}
+		names = append(names, Name{Name: name, Alias: alias})
 	}
 	return names, star
 }
@@ -140,6 +203,9 @@ func TopLevelBindings(s Stmt) []string {
 			return nil
 		}
 		return im.Bindings()
+	}
+	if name := typeAliasTarget(text); name != "" {
+		return []string{name}
 	}
 	if names := clauseTargets(text); len(names) > 0 {
 		return names
@@ -182,6 +248,28 @@ func clauseTargets(text string) []string {
 	return nil
 }
 
+// typeAliasTarget is the name a `type X = ...` alias (Python 3.12+) binds, or
+// "" when text is not one. `type` is a soft keyword, so `type = 1` is an
+// ordinary assignment and is left to assignTargets.
+func typeAliasTarget(text string) string {
+	rest, ok := cutKeyword(text, "type")
+	if !ok || rest == "" || rest[0] != ' ' {
+		return ""
+	}
+	rest = strings.TrimLeft(rest, pySpace)
+	end := 0
+	for end < len(rest) && isIdentByte(rest[end]) {
+		end++
+	}
+	name := rest[:end]
+	after := strings.TrimLeft(rest[end:], pySpace)
+	isAssign := strings.HasPrefix(after, "=") && !strings.HasPrefix(after, "==")
+	if !isIdentifier(name) || (!isAssign && !strings.HasPrefix(after, "[")) {
+		return ""
+	}
+	return name
+}
+
 // walrusTargets covers `if (found := f()):` and friends at module level.
 func walrusTargets(text string) []string {
 	var out []string
@@ -208,7 +296,7 @@ func walrusTargets(text string) []string {
 func splitTargets(s string) []string {
 	var out []string
 	for _, part := range strings.Split(s, ",") {
-		name := strings.TrimSpace(strings.Trim(strings.TrimSpace(part), "()[]"))
+		name := strings.TrimSpace(strings.Trim(strings.TrimSpace(part), "()[]*"))
 		if isIdentifier(name) {
 			out = append(out, name)
 		}
@@ -243,7 +331,7 @@ func assignTargets(text string) []string {
 			segment = segment[:colon]
 		}
 		for _, target := range strings.Split(segment, ",") {
-			name := strings.TrimSpace(strings.Trim(strings.TrimSpace(target), "()[]"))
+			name := strings.TrimSpace(strings.Trim(strings.TrimSpace(target), "()[]*"))
 			if name == "" || !isIdentifier(name) {
 				continue
 			}

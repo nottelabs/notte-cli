@@ -5,8 +5,9 @@ import "strings"
 // Stmt is one logical Python statement: a physical line plus any lines joined
 // to it by an open bracket or a trailing backslash.
 //
-// Text has comments stripped and continuation newlines collapsed to single
-// spaces, which is what the import parser wants. It is deliberately not
+// Text has comments stripped, continuation newlines collapsed to single
+// spaces, and tabs, form feeds and carriage returns outside string literals
+// turned into spaces, which is what the import parser wants. It is deliberately not
 // faithful to the source; emission works from StartLine/EndLine against the
 // original file so that everything the bundler does not rewrite survives
 // byte-for-byte.
@@ -126,7 +127,12 @@ func Scan(src string) []Stmt {
 			continue
 		}
 
-		if c == '\\' && i+1 < len(src) && src[i+1] == '\n' {
+		// A backslash continues the line before LF and before CRLF alike. Only
+		// Text sees the join; the source bytes used for emission keep their CR.
+		if c == '\\' && i+1 < len(src) && (src[i+1] == '\n' || (src[i+1] == '\r' && i+2 < len(src) && src[i+2] == '\n')) {
+			if src[i+1] == '\r' {
+				i++
+			}
 			i++
 			line++
 			atLineStart = true
@@ -165,6 +171,11 @@ func Scan(src string) []Stmt {
 				i += 2
 			}
 			continue
+		case '\t', '\f', '\r':
+			// Python separates tokens with any of these as it does with a
+			// space. Text uses only spaces so that nothing reading it has to
+			// know that.
+			c = ' '
 		}
 
 		buf.WriteByte(c)

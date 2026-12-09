@@ -1,6 +1,8 @@
 package bundle
 
 import (
+	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -229,4 +231,155 @@ func TestPackageImportIsRejectedWithAnExplanation(t *testing.T) {
 		"fn/pkg/sub.py":      "def helper():\n    return 1\n",
 	})
 	mustContain(t, msg, "package", "from .pkg.<module> import")
+}
+
+// Two modules binding the same name to different imports: hoisting keeps both
+// lines, and whichever sorts last wins for every module.
+func TestConflictingAbsoluteImportsCollide(t *testing.T) {
+	for _, c := range []struct{ name, a, b string }{
+		{"import-as", "import json as codec\n", "import math as codec\n"},
+		{"from-import", "from json import loads as parse\n", "from ast import parse\n"},
+		{"import-vs-def", "import json\n", "def json():\n    return 1\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			msg := wantErr(t, map[string]string{
+				"fn/main.py": "from .a import a\nfrom .b import b\n\n\ndef run():\n    return a() + b()\n",
+				"fn/a.py":    c.a + "\n\ndef a():\n    return 1\n",
+				"fn/b.py":    c.b + "\n\ndef b():\n    return 2\n",
+			})
+			mustContain(t, msg, "fn/a.py", "fn/b.py")
+		})
+	}
+}
+
+// The same import in two modules is one binding: `import json` everywhere is
+// the normal case and must keep working.
+func TestIdenticalAbsoluteImportsAreNotACollision(t *testing.T) {
+	_, err := Bundle(mapFS(map[string]string{
+		"fn/main.py": "import json as codec\nfrom os import path\nfrom .a import a\n\n\ndef run():\n    return a(), codec, path\n",
+		"fn/a.py":    "import json as codec\nimport os.path as path\nif True:\n    import json as codec\n\n\ndef a():\n    return codec.dumps(1)\n",
+	}), "fn/main.py", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// Names bound inside module-level blocks belong to the module just as much as
+// column-zero ones do.
+func TestModuleLevelBlockBindingsCollide(t *testing.T) {
+	for _, c := range []struct{ name, src string }{
+		{"if", "if True:\n    VALUE = 1\n"},
+		{"try", "try:\n    VALUE = 1\nexcept ImportError:\n    pass\n"},
+		{"except", "try:\n    pass\nexcept ImportError:\n    VALUE = 1\n"},
+		{"with", "with open(__file__) as fh:\n    VALUE = 1\n"},
+		{"for", "for _ in [1]:\n    VALUE = 1\n"},
+		{"while", "while True:\n    VALUE = 1\n    break\n"},
+		{"nested", "if True:\n    if True:\n        VALUE = 1\n"},
+		{"def-in-if", "if True:\n    def VALUE():\n        return 1\n"},
+		{"import-in-try", "try:\n    import json as VALUE\nexcept ImportError:\n    pass\n"},
+		{"one-line-if", "if True: VALUE = 1\n"},
+		{"one-line-semicolon", "if True: pass; VALUE = 1\n"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			msg := wantErr(t, map[string]string{
+				"fn/main.py":   "from .helper import helper\n\nVALUE = 2\n\n\ndef run():\n    return helper()\n",
+				"fn/helper.py": c.src + "\n\ndef helper():\n    return VALUE\n",
+			})
+			mustContain(t, msg, "VALUE", "fn/helper.py", "fn/main.py")
+		})
+	}
+}
+
+// Function and class bodies are their own scopes, including one-line ones.
+func TestFunctionAndClassBodiesDoNotCollide(t *testing.T) {
+	_, err := Bundle(mapFS(map[string]string{
+		"fn/main.py": "from .helper import helper\n\nVALUE = 2\n\n\ndef run():\n    return helper()\n",
+		"fn/helper.py": "if True:\n    def helper():\n        VALUE = 1\n        return VALUE\n\n\n" +
+			"class Box:\n    VALUE = 3\n\n\ndef other(): VALUE = 4; return VALUE\n",
+	}), "fn/main.py", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+}
+
+// A module-level match statement binds names through patterns the bundler
+// cannot read, so in a multi-module bundle it is refused rather than guessed.
+func TestModuleLevelMatchIsRejectedWhenBundling(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from .helper import helper\n\nVALUE = 2\n\n\ndef run():\n    return helper()\n",
+		"fn/helper.py": "match 1:\n    case VALUE:\n        pass\n\n\ndef helper():\n    return VALUE\n",
+	})
+	mustContain(t, msg, "match", "fn/helper.py")
+}
+
+// A relative import in a one-line block is as impossible to flatten as one in
+// an indented body.
+func TestRelativeImportInOneLineBlockIsRejected(t *testing.T) {
+	for _, src := range []string{
+		"def run(): from .helper import value; return value\n",
+		"def run(): pass; from .helper import value\n",
+		"if True: from .helper import value\n\n\ndef run():\n    return value\n",
+		"class Box: from .helper import value\n\n\ndef run():\n    return 1\n",
+	} {
+		t.Run(src, func(t *testing.T) {
+			msg := wantErr(t, map[string]string{
+				"fn/main.py":   src,
+				"fn/helper.py": "value = 1\n",
+			})
+			mustContain(t, msg, "indented", "top of the file")
+		})
+	}
+}
+
+// An absolute import in a one-line function stays where it is.
+func TestAbsoluteImportInOneLineFunctionIsAllowed(t *testing.T) {
+	res, err := Bundle(mapFS(map[string]string{
+		"fn/main.py": "def run(): import json; return json.dumps({})\n",
+	}), "fn/main.py", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(res.Code, "def run(): import json; return json.dumps({})") {
+		t.Fatalf("line altered:\n%s", res.Code)
+	}
+}
+
+// failingFS fails every read with the given error.
+type failingFS struct{ err error }
+
+func (f failingFS) Open(name string) (fs.File, error) {
+	return nil, &fs.PathError{Op: "open", Path: name, Err: f.err}
+}
+
+// The read error is the cause; dropping it leaves a caller unable to tell a
+// missing file from a permissions problem.
+func TestReadErrorKeepsItsCause(t *testing.T) {
+	_, err := Bundle(mapFS(map[string]string{
+		"fn/main.py": "from .nope import x\n\n\ndef run():\n    return x\n",
+	}), "fn/main.py", Options{})
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("errors.Is(err, fs.ErrNotExist) = false for %v", err)
+	}
+	var be *Error
+	if !errors.As(err, &be) || be.Path != "fn/nope.py" {
+		t.Fatalf("error %v does not carry the module path", err)
+	}
+
+	_, err = Bundle(failingFS{fs.ErrPermission}, "fn/main.py", Options{})
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("errors.Is(err, fs.ErrPermission) = false for %v", err)
+	}
+	mustContain(t, err.Error(), "fn/main.py", "permission denied")
+}
+
+// The package hint survives alongside the cause.
+func TestPackageImportErrorKeepsItsCause(t *testing.T) {
+	_, err := Bundle(mapFS(map[string]string{
+		"fn/main.py":    "from .pkg import sub\n\n\ndef run():\n    return sub\n",
+		"fn/pkg/sub.py": "def sub():\n    return 1\n",
+	}), "fn/main.py", Options{})
+	if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("errors.Is(err, fs.ErrNotExist) = false for %v", err)
+	}
+	mustContain(t, err.Error(), "package", "from .pkg.<module> import")
 }

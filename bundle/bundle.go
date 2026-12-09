@@ -56,6 +56,9 @@ type Error struct {
 	Line int
 	Msg  string
 	Hint string
+	// Err is the underlying failure, such as the fs.FS read error behind a
+	// module that could not be loaded. It is nil for errors in the source.
+	Err error
 }
 
 func (e *Error) Error() string {
@@ -63,11 +66,19 @@ func (e *Error) Error() string {
 	if e.Line > 0 {
 		loc = fmt.Sprintf("%s:%d", e.Path, e.Line)
 	}
-	if e.Hint != "" {
-		return fmt.Sprintf("%s: %s — %s", loc, e.Msg, e.Hint)
+	msg := e.Msg
+	if e.Err != nil {
+		msg += ": " + e.Err.Error()
 	}
-	return fmt.Sprintf("%s: %s", loc, e.Msg)
+	if e.Hint != "" {
+		return fmt.Sprintf("%s: %s — %s", loc, msg, e.Hint)
+	}
+	return fmt.Sprintf("%s: %s", loc, msg)
 }
+
+// Unwrap returns the underlying failure, so errors.Is(err, fs.ErrNotExist)
+// tells a missing module from an unreadable one.
+func (e *Error) Unwrap() error { return e.Err }
 
 func errAt(p string, line int, msg, hint string) *Error {
 	return &Error{Path: p, Line: line, Msg: msg, Hint: hint}
@@ -86,6 +97,7 @@ type module struct {
 	src     string
 	lines   []string
 	stmts   []Stmt
+	places  []placement // one per stmts entry
 	imports []Import
 	deps    []string // resolved paths of relative imports, in source order
 }
@@ -146,12 +158,14 @@ func load(fsys fs.FS, p string) (*module, error) {
 		// `from .pkg import sub` where sub is pkg/sub.py has no single file to
 		// inline, so it is refused rather than emitted as a binding that does
 		// not exist.
+		e := errAt(p, 0, "cannot read module", "")
 		if dir := strings.TrimSuffix(p, ".py"); dirExists(fsys, dir) {
-			return nil, errAt(p, 0, "cannot inline a package",
+			e = errAt(p, 0, "cannot inline a package",
 				fmt.Sprintf("%s is a directory; import the module directly, e.g. from .%s.<module> import <name>",
 					dir, path.Base(dir)))
 		}
-		return nil, errAt(p, 0, "cannot read module", "")
+		e.Err = err
+		return nil, e
 	}
 	src := string(raw)
 	m := &module{
@@ -160,19 +174,25 @@ func load(fsys fs.FS, p string) (*module, error) {
 		lines: strings.Split(src, "\n"),
 		stmts: Scan(src),
 	}
+	m.places = place(m.stmts)
 
-	for _, s := range m.stmts {
+	for i, s := range m.stmts {
+		// A relative import inside a block would have to be rewritten in
+		// place, and rewriting is the thing this design avoids. That covers a
+		// one-line body after `def run():` as much as an indented one.
+		// Absolute ones are harmless where they are.
+		if h, ok := splitHeader(s.Text); ok && h.body != "" {
+			if im, ok := ParseImport(Stmt{Text: h.body}); ok && im.Kind == ImportRelative {
+				return nil, errNestedRelative(p, s)
+			}
+		}
 		im, ok := ParseImport(s)
 		if !ok {
 			continue
 		}
-		if !s.TopLevel() {
-			// A relative import inside a function body would have to be
-			// rewritten in place, and rewriting is the thing this design
-			// avoids. Absolute ones are harmless where they are.
+		if m.places[i].nested {
 			if im.Kind == ImportRelative {
-				return nil, errAt(p, s.StartLine, "relative import inside an indented block",
-					"move it to the top of the file")
+				return nil, errNestedRelative(p, s)
 			}
 			continue
 		}
@@ -208,6 +228,11 @@ func load(fsys fs.FS, p string) (*module, error) {
 		}
 	}
 	return m, nil
+}
+
+func errNestedRelative(p string, s Stmt) *Error {
+	return errAt(p, s.StartLine, "relative import inside an indented block",
+		"move it to the top of the file")
 }
 
 // sharesLine reports whether any other statement begins inside this one's span.
@@ -268,31 +293,80 @@ func resolve(from string, im Import) (string, error) {
 //
 // Concatenation makes the later definition win silently, so this is reported
 // rather than resolved. Aliases count: `from .parse import clean as fetch`
-// introduces `fetch` exactly as a def would.
+// introduces `fetch` exactly as a def would. So do names bound inside
+// module-level if/try/with/for/while blocks, which run in the module namespace
+// as much as column-zero statements do; def and class bodies are their own
+// namespaces and are skipped.
 func checkCollisions(order []string, mods map[string]*module) error {
 	type owner struct {
-		path string
-		line int
+		path  string
+		line  int
+		ident string // see binding.ident
 	}
 	seen := map[string]owner{}
 
 	for _, p := range order {
 		m := mods[p]
-		for _, s := range m.stmts {
-			if !s.TopLevel() {
+		for i, s := range m.stmts {
+			if !m.places[i].module {
 				continue
 			}
-			for _, name := range bindingsOwnedBy(s) {
-				if prev, dup := seen[name]; dup && prev.path != p {
+			h, isHeader := splitHeader(s.Text)
+			if isHeader && h.match && len(order) > 1 {
+				// Patterns bind names (`case VALUE:` assigns VALUE) in forms
+				// this package does not read, so a collision could go unseen.
+				return errAt(p, s.StartLine, "a module-level match statement cannot be checked for name collisions",
+					"move it into a function")
+			}
+			for _, b := range moduleBindings(s, h, isHeader) {
+				prev, dup := seen[b.name]
+				if dup && prev.path != p && (b.ident == "" || b.ident != prev.ident) {
+					if b.ident != "" && prev.ident != "" {
+						return errAt(p, s.StartLine,
+							fmt.Sprintf("%s:%d binds %q to %s and %s:%d binds it to %s",
+								prev.path, prev.line, b.name, prev.ident, p, s.StartLine, b.ident),
+							"import the same thing in both or rename one of them")
+					}
 					return errAt(p, s.StartLine,
-						fmt.Sprintf("%s:%d and %s:%d both define %q", prev.path, prev.line, p, s.StartLine, name),
+						fmt.Sprintf("%s:%d and %s:%d both define %q", prev.path, prev.line, p, s.StartLine, b.name),
 						"rename one of them")
 				}
-				seen[name] = owner{path: p, line: s.StartLine}
+				if dup && prev.path == p && prev.ident != b.ident {
+					// Rebinding within a module: the name no longer reliably
+					// holds the import, so treat it as defined here.
+					b.ident = ""
+				}
+				seen[b.name] = owner{path: p, line: s.StartLine, ident: b.ident}
 			}
 		}
 	}
 	return nil
+}
+
+// binding is a module-level name and, for an absolute import, what it is bound
+// to.
+type binding struct {
+	name string
+	// ident is the dotted path an absolute import binds the name to, such as
+	// "json" for `import json` or "os.path" for both `import os.path as path`
+	// and `from os import path`. Two modules binding a name to the same ident
+	// share one object, so that is not a collision. It is "" for every other
+	// binding, which is always its module's own.
+	ident string
+}
+
+// moduleBindings are the names a module-scope statement binds. A compound
+// header with its body on the same line binds through both, except that the
+// body of a one-line def or class is its own namespace.
+func moduleBindings(s Stmt, h header, isHeader bool) []binding {
+	if !isHeader {
+		return bindingsOwnedBy(s.Text)
+	}
+	out := bindingsOwnedBy(h.text)
+	if h.body != "" && !h.scope {
+		out = append(out, bindingsOwnedBy(h.body)...)
+	}
+	return out
 }
 
 // bindingsOwnedBy are the names a statement introduces into the flattened
@@ -300,21 +374,38 @@ func checkCollisions(order []string, mods map[string]*module) error {
 //
 // An unaliased relative import is excluded: `from .parse import clean` refers
 // to the very definition that will be concatenated in, so counting it would
-// report every shared helper as colliding with itself. Absolute imports are
-// excluded because they are hoisted and deduplicated, so four modules importing
-// requests produce one binding rather than four.
-func bindingsOwnedBy(s Stmt) []string {
+// report every shared helper as colliding with itself. Absolute imports carry
+// what they bind, so identical imports in several modules (which hoisting
+// deduplicates) are allowed and different ones under the same name are not.
+func bindingsOwnedBy(text string) []binding {
+	s := Stmt{Text: text}
 	im, isImport := ParseImport(s)
 	if !isImport {
-		return TopLevelBindings(s)
+		var out []binding
+		for _, n := range TopLevelBindings(s) {
+			out = append(out, binding{name: n})
+		}
+		return out
 	}
-	if im.Kind != ImportRelative {
-		return nil
-	}
-	var out []string
-	for _, n := range im.Names {
-		if n.Alias != "" {
-			out = append(out, n.Alias)
+	var out []binding
+	switch im.Kind {
+	case ImportRelative:
+		for _, n := range im.Names {
+			if n.Alias != "" {
+				out = append(out, binding{name: n.Alias})
+			}
+		}
+	case ImportAbsolute:
+		for _, n := range im.Names {
+			ident := n.Name
+			if n.Alias == "" {
+				ident = n.Binding() // `import a.b` binds a
+			}
+			out = append(out, binding{name: n.Binding(), ident: ident})
+		}
+	case ImportFrom:
+		for _, n := range im.Names {
+			out = append(out, binding{name: n.Binding(), ident: im.Module + "." + n.Name})
 		}
 	}
 	return out

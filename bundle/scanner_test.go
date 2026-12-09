@@ -201,3 +201,46 @@ func TestScanHandlesFString(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// A backslash before CRLF continues the line exactly as it does before LF.
+func TestScanJoinsCRLFBackslashContinuation(t *testing.T) {
+	stmts := Scan("from .helper import \\\r\n    value\r\nx = 1\r\n")
+	if len(stmts) != 2 {
+		t.Fatalf("got %d statements: %q", len(stmts), texts(stmts))
+	}
+	if stmts[0].StartLine != 1 || stmts[0].EndLine != 2 {
+		t.Fatalf("span = %d-%d, want 1-2", stmts[0].StartLine, stmts[0].EndLine)
+	}
+	if stmts[1].StartLine != 3 || stmts[1].Text != "x = 1" {
+		t.Fatalf("second statement = %+v", stmts[1])
+	}
+	im, ok := ParseImport(stmts[0])
+	if !ok || im.Module != "helper" || !equal(im.Bindings(), []string{"value"}) {
+		t.Fatalf("import = %+v ok=%v", im, ok)
+	}
+}
+
+// Bundling a CRLF package removes the whole continued import and leaves the
+// rest of the source bytes, CRs included, as they were.
+func TestCRLFContinuedImportIsFlattened(t *testing.T) {
+	res, err := Bundle(mapFS(map[string]string{
+		"fn/main.py":   "from .helper import \\\r\n    value\r\n\r\n\r\ndef run():\r\n    return value\r\n",
+		"fn/helper.py": "value = 1\r\n",
+	}), "fn/main.py", Options{})
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if strings.Contains(res.Code, "    value\r\n") || strings.Contains(res.Code, ".helper") {
+		t.Fatalf("continued import left behind:\n%q", res.Code)
+	}
+	if !strings.Contains(res.Code, "def run():\r\n    return value\r\n") {
+		t.Fatalf("source bytes changed:\n%q", res.Code)
+	}
+	if got := runArtifact(t, strings.ReplaceAll(res.Code, "\r\n", "\n"), `ns["run"]()`); got != "1" {
+		t.Fatalf("run() = %q, want 1", got)
+	}
+	path, line, ok := res.Map.Lookup(strings.Count(res.Code[:strings.Index(res.Code, "def run()")], "\n") + 1)
+	if !ok || path != "fn/main.py" || line != 5 {
+		t.Fatalf("map: %s:%d ok=%v, want fn/main.py:5", path, line, ok)
+	}
+}
