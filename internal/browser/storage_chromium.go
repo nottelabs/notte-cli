@@ -37,6 +37,9 @@ func (p Profile) readChromiumStorage(domains []string) (map[string]map[string]st
 	iter := db.NewIterator(nil, nil)
 	defer iter.Release()
 	bytesRead := 0
+	// over is nil until the read passes MaxStateBytes; then it holds the
+	// sizes of the origins read after that, which are measured, not kept.
+	var over map[string]int
 	for iter.Next() {
 		key := iter.Key()
 		if len(key) == 0 || key[0] != '_' {
@@ -62,8 +65,12 @@ func (p Profile) readChromiumStorage(domains []string) (map[string]map[string]st
 			return nil, err
 		}
 		bytesRead += len(name) + len(value)
-		if bytesRead > MaxStateBytes {
-			return nil, fmt.Errorf("selected local storage exceeds the 8 MiB sync limit")
+		if over == nil && bytesRead > MaxStateBytes {
+			over = map[string]int{}
+		}
+		if over != nil {
+			over[origin] += jsonItemSize(name, value)
+			continue
 		}
 		if out[origin] == nil {
 			out[origin] = map[string]string{}
@@ -72,6 +79,9 @@ func (p Profile) readChromiumStorage(domains []string) (map[string]map[string]st
 	}
 	if err := iter.Error(); err != nil {
 		return nil, fmt.Errorf("local storage snapshot is corrupt; nothing was uploaded")
+	}
+	if over != nil {
+		return nil, &storageOverLimit{kept: out, measured: over}
 	}
 	return out, nil
 }
