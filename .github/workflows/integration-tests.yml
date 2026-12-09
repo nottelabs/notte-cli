@@ -17,6 +17,11 @@ env:
 
 jobs:
   integration:
+    # AAC connections belong to the API key owner, shared by these runs.
+    concurrency:
+      group: integration-aac-key-owner
+      queue: max
+      cancel-in-progress: false
     # `edited` fires on every title and description edit too, so the job
     # itself checks that the base is what changed. `changes.base` is present
     # in the payload only when it was (carrying base.ref.from and
