@@ -76,6 +76,33 @@ jobs:
           files: ./coverage.out
           fail_ci_if_error: false
 
+  bundle:
+    # bundle/ is a separate Go module so the API server can import the same
+    # Python bundler, and the root module's ./... does not include it. Its Go
+    # version comes from bundle/go.mod, the lowest version it promises to build
+    # with. Same `edited` guard as the other jobs.
+    if: github.event.action != 'edited' || github.event.changes.base != null
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bundle
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: bundle/go.mod
+          cache: false
+
+      - name: Lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.12.0
+          working-directory: bundle
+
+      - name: Test
+        run: go test -v -race -short ./...
+
   skill-add:
     # End-to-end check that `notte skill add` actually installs the skill from
     # the nottelabs/notte-skills repo. Catches regressions where the npx
