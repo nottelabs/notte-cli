@@ -194,7 +194,7 @@ func runStackSecretsDiff(cmd *cobra.Command, args []string) error {
 	for _, name := range notFound {
 		PrintInfo(fmt.Sprintf("  ? %-28s in %s but not found in %s", name, project.LockName, dest.Env))
 	}
-	if len(missing) == 0 && len(satisfied) == 0 && len(extra) == 0 {
+	if len(missing)+len(satisfied)+len(extra)+len(scope.notDeployed)+len(notFound) == 0 {
 		PrintInfo("no function in this stack declares a secret, and none are configured")
 	}
 	if len(missing) > 0 {
