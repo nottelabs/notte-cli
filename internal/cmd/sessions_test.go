@@ -120,7 +120,6 @@ func TestRunSessionsStart(t *testing.T) {
 	origVW := SessionStartViewportWidth
 	origVH := SessionStartViewportHeight
 	origUA := SessionStartUserAgent
-	origCDP := SessionStartCdpUrl
 	t.Cleanup(func() {
 		SessionStartBrowserType = origBrowser
 		SessionStartIdleTimeoutMinutes = origTimeout
@@ -129,7 +128,6 @@ func TestRunSessionsStart(t *testing.T) {
 		SessionStartViewportWidth = origVW
 		SessionStartViewportHeight = origVH
 		SessionStartUserAgent = origUA
-		SessionStartCdpUrl = origCDP
 	})
 
 	SessionStartBrowserType = "chrome"
@@ -139,7 +137,6 @@ func TestRunSessionsStart(t *testing.T) {
 	SessionStartViewportWidth = 1280
 	SessionStartViewportHeight = 720
 	SessionStartUserAgent = "test-agent"
-	SessionStartCdpUrl = "ws://cdp"
 
 	origFormat := outputFormat
 	outputFormat = "json"
@@ -181,7 +178,6 @@ func TestRunSessionsStart_Minimal(t *testing.T) {
 	origVW := SessionStartViewportWidth
 	origVH := SessionStartViewportHeight
 	origUA := SessionStartUserAgent
-	origCDP := SessionStartCdpUrl
 	t.Cleanup(func() {
 		SessionStartBrowserType = origBrowser
 		SessionStartIdleTimeoutMinutes = origTimeout
@@ -190,7 +186,6 @@ func TestRunSessionsStart_Minimal(t *testing.T) {
 		SessionStartViewportWidth = origVW
 		SessionStartViewportHeight = origVH
 		SessionStartUserAgent = origUA
-		SessionStartCdpUrl = origCDP
 	})
 
 	SessionStartBrowserType = ""
@@ -200,7 +195,6 @@ func TestRunSessionsStart_Minimal(t *testing.T) {
 	SessionStartViewportWidth = 0
 	SessionStartViewportHeight = 0
 	SessionStartUserAgent = ""
-	SessionStartCdpUrl = ""
 
 	origFormat := outputFormat
 	outputFormat = "json"
