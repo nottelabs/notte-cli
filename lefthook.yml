@@ -51,5 +51,12 @@ pre-push:
     test:
       run: go test -short ./...
 
+    # bundle/ is its own Go module, so the root ./... above skips it. Same
+    # flags as `make test` and CI's bundle job; -race costs about a second
+    # here and runs alongside the longer root test command.
+    test-bundle:
+      root: "bundle/"
+      run: go test -race -short ./...
+
     lint-full:
       run: golangci-lint run
