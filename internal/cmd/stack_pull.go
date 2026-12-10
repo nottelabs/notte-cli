@@ -148,20 +148,6 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 			}
 		}
 
-		// A function already deployed from this tree keeps its sources. The
-		// artifact cannot be un-flattened, so overwriting a package with its
-		// own concatenated output would destroy the sources to "sync" them.
-		if existing, ok := localByName[name]; ok {
-			if _, known := lock.State(existing.Entrypoint, env); known {
-				alreadyKnown = append(alreadyKnown, name)
-				continue
-			}
-			lock.Record(existing.Entrypoint, env, project.EnvState{
-				FunctionID: fn.FunctionId, Version: fn.LatestVersion,
-			})
-			adopted = append(adopted, existing.ID())
-			continue
-		}
 		// Only in several projects: which one it belongs to is not knowable,
 		// and writing it as <name>.py would add a third namesake.
 		if _, top := localByName[slug]; !top && len(inProjects[slug]) > 1 {
@@ -170,6 +156,23 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 					ambiguous[slug] = append(ambiguous[slug], f.ID())
 				}
 			}
+			continue
+		}
+
+		// A function already deployed from this tree keeps its sources. The
+		// artifact cannot be un-flattened, so overwriting a package with its
+		// own concatenated output would destroy the sources to "sync" them.
+		// The numbered name only matches top-level functions: it is a file
+		// name an earlier pull chose, never a name inside a project.
+		if existing, ok := localByName[name]; ok && (name == slug || existing.Project == nil) {
+			if _, known := lock.State(existing.Entrypoint, env); known {
+				alreadyKnown = append(alreadyKnown, name)
+				continue
+			}
+			lock.Record(existing.Entrypoint, env, project.EnvState{
+				FunctionID: fn.FunctionId, Version: fn.LatestVersion,
+			})
+			adopted = append(adopted, existing.ID())
 			continue
 		}
 

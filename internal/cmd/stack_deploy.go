@@ -410,8 +410,8 @@ func planWrites(prep *prepared, lock *project.Lock, env string,
 				sort.Strings(newHere[name])
 				return nil, nil, fmt.Errorf(
 					"%s left its folder, and %s are all new here and named %q, so deploy cannot tell which one it moved to.\n"+
-						"  deploy the one it moved to first, on its own:  notte stack deploy %s",
-					from[0], strings.Join(newHere[name], ", "), name, newHere[name][0])
+						"  deploy the one it moved to first, on its own:  notte stack deploy <its folder>/%s",
+					from[0], strings.Join(newHere[name], ", "), name, name)
 			case len(from) == 1:
 				old, _ := lock.State(from[0], env)
 				w.existingID, w.recorded, w.movedFrom = old.FunctionID, old.Project, from[0]
