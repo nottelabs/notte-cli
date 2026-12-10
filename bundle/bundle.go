@@ -391,8 +391,9 @@ func checkCollisions(order []string, mods map[string]*module) (map[string]map[st
 					bound[p][b.name] = true
 				}
 				// Relative imports are only ever at module level: load refuses
-				// one in a block.
-				if im, ok := ParseImport(s); ok && im.Kind == ImportRelative && pl.module {
+				// one in a block. `from __future__ import annotations` binds
+				// annotations too, and emit keeps it.
+				if im, ok := ParseImport(s); ok && (im.Kind == ImportRelative || im.Kind == ImportFuture) && pl.module {
 					for _, n := range im.Bindings() {
 						bound[p][n] = true
 					}

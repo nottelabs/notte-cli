@@ -744,3 +744,15 @@ func TestImportFromAModuleWithUnknowableNamesIsRefused(t *testing.T) {
 		})
 	}
 }
+
+// `from __future__ import annotations` binds annotations, and the artifact
+// keeps that import, so importing the name from such a module still works.
+func TestFutureAnnotationsNameIsImportable(t *testing.T) {
+	code := wantOK(t, map[string]string{
+		"fn/main.py":   "from .helper import annotations\n\n\ndef run():\n    return annotations\n",
+		"fn/helper.py": "from __future__ import annotations\n\n\ndef helper() -> int:\n    return 1\n",
+	})
+	if got := runArtifact(t, code, `ns["run"]().compiler_flag > 0`); got != "True" {
+		t.Fatalf("run() = %q, want the __future__ feature", got)
+	}
+}
