@@ -683,17 +683,20 @@ func TestImportedNameMustBeBoundInTarget(t *testing.T) {
 
 // Names the target binds count however they are bound: a def imported under
 // an alias, its own absolute import, a re-exported relative import, a
-// module-level block, and a global declared in a function.
+// module-level block, and a global set by a function the module calls.
 func TestImportedNamesBoundInTargetAreAccepted(t *testing.T) {
 	code := wantOK(t, map[string]string{
 		"fn/main.py": "from .helper import go as helper_go, json, shared, VALUE, COUNT, dumps as encode\n\n\n" +
 			"def run():\n    return helper_go(), json, shared, VALUE, COUNT, encode\n",
 		"fn/helper.py": "import json\nfrom json import dumps\nfrom .shared import shared\n\n" +
 			"try:\n    VALUE = 1\nexcept ImportError:\n    VALUE = 2\n\n\n" +
-			"def go():\n    return 1\n\n\ndef bump():\n    global COUNT\n    COUNT = 1\n",
+			"def go():\n    return 1\n\n\ndef bump():\n    global COUNT\n    COUNT = 1\n\n\nbump()\n",
 		"fn/shared.py": "def shared():\n    return 1\n",
 	})
 	mustContain(t, code, "helper_go = go", "encode = dumps", "import json", "from json import dumps")
+	if got := runArtifact(t, code, `ns["run"]()[4]`); got != "1" {
+		t.Fatalf("COUNT = %q, want 1", got)
+	}
 }
 
 // A re-exported name must exist where it is re-exported from as well.
@@ -707,13 +710,21 @@ func TestReExportedNameMustBeBoundInItsSource(t *testing.T) {
 }
 
 // A name bound only under typing's TYPE_CHECKING is never bound at run time,
-// so importing it fails in Python and is refused here.
+// so importing it fails in Python and is refused here. An unrelated mention
+// of TYPE_CHECKING, which makes hoisting conservative, changes nothing.
 func TestImportedNameBoundOnlyUnderTypeCheckingIsRefused(t *testing.T) {
-	msg := wantErr(t, map[string]string{
-		"fn/main.py":   "from .helper import Decimal\n\n\ndef run():\n    return Decimal(1)\n",
-		"fn/helper.py": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from decimal import Decimal\n",
-	})
-	mustContain(t, msg, "fn/main.py:1", `"Decimal"`, "fn/helper.py")
+	for name, extra := range map[string]string{
+		"plain":             "",
+		"unrelated-mention": "NOTE = \"TYPE_CHECKING\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			msg := wantErr(t, map[string]string{
+				"fn/main.py":   "from .helper import Decimal\n\n\ndef run():\n    return Decimal(1)\n",
+				"fn/helper.py": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from decimal import Decimal\n" + extra,
+			})
+			mustContain(t, msg, "fn/main.py:1", `"Decimal"`, "fn/helper.py")
+		})
+	}
 }
 
 // A target whose names cannot be known (an absolute star import, a

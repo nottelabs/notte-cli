@@ -344,6 +344,10 @@ func checkCollisions(order []string, mods map[string]*module) (map[string]map[st
 		// Guards (see placement.guard) whose condition is typing's own
 		// TYPE_CHECKING, so their suite never runs.
 		inert := map[int]bool{}
+		// Guards whose condition names typing's TYPE_CHECKING, whether or not
+		// some code might set it. Their bindings do not count as bound for
+		// checkImportedNames: refusing an import is the safe side there.
+		typingGuard := map[int]bool{}
 		for i, s := range m.stmts {
 			pl := m.places[i]
 			h, isHeader := splitHeader(s.Text)
@@ -362,7 +366,8 @@ func checkCollisions(order []string, mods map[string]*module) (map[string]map[st
 						fmt.Sprintf("import the names explicitly: from %s import <name>, ...", im.Module))
 				}
 				if pl.opensGuard {
-					inert[i+1] = !flagTouched && isTypingFlag(typeCheckingFlag(h), local)
+					typingGuard[i+1] = isTypingFlag(typeCheckingFlag(h), local)
+					inert[i+1] = !flagTouched && typingGuard[i+1]
 				}
 				bindings = moduleBindings(s, h, isHeader)
 			}
@@ -381,7 +386,7 @@ func checkCollisions(order []string, mods map[string]*module) (map[string]map[st
 			// (typing.get_type_hints, pydantic) would find another module's
 			// definition under the name.
 			neverRuns := inert[pl.guard] || (pl.opensGuard && inert[i+1])
-			if !neverRuns {
+			if typedOut := typingGuard[pl.guard] || (pl.opensGuard && typingGuard[i+1]); !typedOut {
 				for _, b := range bindings {
 					bound[p][b.name] = true
 				}
