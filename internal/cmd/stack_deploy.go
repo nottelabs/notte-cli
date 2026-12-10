@@ -353,6 +353,16 @@ func confirmDeploy(in io.Reader, out io.Writer, env string) (bool, error) {
 func planWrites(prep *prepared, lock *project.Lock, env string,
 	remote []api.FunctionListItemResponse, present map[string]bool, forceCreate bool,
 ) ([]plannedWrite, []string, error) {
+	// Selected functions the lock has no entry for, by the name they deploy
+	// as: each could be where a function that left its folder went. Only the
+	// selection counts, so deploying the moved one by its path settles it.
+	newHere := map[string][]string{}
+	for _, fn := range prep.selected {
+		if _, known := lock.State(fn.Entrypoint, env); !known {
+			name := deployName(prep.config[fn.ID()], fn.Name)
+			newHere[name] = append(newHere[name], fn.ID())
+		}
+	}
 	remoteName := make(map[string]string, len(remote))
 	for _, f := range remote {
 		if f.Name != nil {
@@ -396,6 +406,12 @@ func planWrites(prep *prepared, lock *project.Lock, env string,
 
 		if !known {
 			switch from := moved[name]; {
+			case len(from) == 1 && len(newHere[name]) > 1:
+				sort.Strings(newHere[name])
+				return nil, nil, fmt.Errorf(
+					"%s left its folder, and %s are all new here and named %q, so deploy cannot tell which one it moved to.\n"+
+						"  deploy the one it moved to first, on its own:  notte stack deploy %s",
+					from[0], strings.Join(newHere[name], ", "), name, newHere[name][0])
 			case len(from) == 1:
 				old, _ := lock.State(from[0], env)
 				w.existingID, w.recorded, w.movedFrom = old.FunctionID, old.Project, from[0]

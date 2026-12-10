@@ -25,10 +25,12 @@ func planFor(t *testing.T, lock *project.Lock, remote []api.FunctionListItemResp
 		config:    map[string]project.FunctionConfig{},
 		artifacts: map[string]*bundle.Result{},
 	}
-	present := map[string]bool{}
 	for _, fn := range fns {
 		prep.config[fn.ID()] = project.FunctionConfig{}
 		prep.artifacts[fn.ID()] = &bundle.Result{SourceSHA256: "sha-" + fn.Name, ArtifactSHA256: "art-" + fn.Name}
+	}
+	present := map[string]bool{}
+	for _, fn := range fns {
 		present[fn.Entrypoint] = true
 	}
 	return planWrites(prep, lock, "prod", remote, present, false)
@@ -186,5 +188,25 @@ func TestPlanDuplicateGuardIgnoresTrackedFunctions(t *testing.T) {
 	_, _, err := planFor(t, &project.Lock{}, []api.FunctionListItemResponse{remoteFn("f9", "report")}, b)
 	if err == nil || !strings.Contains(err.Error(), "would create a duplicate") {
 		t.Fatalf("an untracked namesake must still stop a create, got %v", err)
+	}
+}
+
+// One function left its folder and two selected functions of its name are
+// new: deploy cannot tell which one it moved to. Deploying one by its path
+// settles it.
+func TestPlanRefusesAMoveWithSeveralDestinations(t *testing.T) {
+	lock := &project.Lock{}
+	lock.Record("a/report/main.py", "prod", project.EnvState{FunctionID: "f1", SourceSHA256: "x", Project: "A"})
+	b := dirFunction("report", "b/report/main.py", inProject("b", "B"))
+	c := dirFunction("report", "c/report/main.py", inProject("c", "C"))
+	remote := []api.FunctionListItemResponse{remoteFn("f1", "report")}
+
+	_, _, err := planFor(t, lock, remote, b, c)
+	if err == nil || !strings.Contains(err.Error(), "b/report, c/report") {
+		t.Fatalf("want a move error naming both destinations, got %v", err)
+	}
+	w := one(t)(planFor(t, lock, remote, b))
+	if w.existingID != "f1" || w.movedFrom != "a/report/main.py" {
+		t.Fatalf("deploying b/report alone should move f1 there, got %q from %q", w.existingID, w.movedFrom)
 	}
 }

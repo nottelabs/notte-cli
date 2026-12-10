@@ -87,7 +87,9 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 	// project is matched only when it is the one local function of that name.
 	localByName := map[string]project.Function{}
 	inProjects := map[string][]project.Function{}
+	present := map[string]bool{}
 	for _, f := range local {
+		present[f.Entrypoint] = true
 		if f.Project == nil {
 			localByName[f.Name] = f
 		} else {
@@ -121,9 +123,29 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 		if stackPullLimit > 0 && len(adopted) >= stackPullLimit {
 			break
 		}
-		if _, known := trackedAt[fn.FunctionId]; known {
+		if path, known := trackedAt[fn.FunctionId]; known {
+			// A source an earlier pull did not write (--write-sources=false,
+			// or a failed download) is written now.
+			if stackPullWrite && path == name+".py" && !present[path] {
+				written = append(written, path)
+			}
 			alreadyKnown = append(alreadyKnown, name)
 			continue
+		}
+
+		// Local functions are matched by the remote name itself, not the
+		// numbered name a second namesake gets for its file.
+		slug := functionSlug(fn)
+		if existing, ok := localByName[slug]; ok {
+			if _, known := lock.State(existing.Entrypoint, env); !known {
+				// No project is recorded: the remote one may be in any project,
+				// or none, and deploy moves it into this folder's.
+				lock.Record(existing.Entrypoint, env, project.EnvState{
+					FunctionID: fn.FunctionId, Version: fn.LatestVersion,
+				})
+				adopted = append(adopted, existing.ID())
+				continue
+			}
 		}
 
 		// A function already deployed from this tree keeps its sources. The
@@ -134,8 +156,6 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 				alreadyKnown = append(alreadyKnown, name)
 				continue
 			}
-			// No project is recorded: the remote one may be in any project,
-			// or none, and deploy moves it into this folder's.
 			lock.Record(existing.Entrypoint, env, project.EnvState{
 				FunctionID: fn.FunctionId, Version: fn.LatestVersion,
 			})
@@ -144,9 +164,11 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 		}
 		// Only in several projects: which one it belongs to is not knowable,
 		// and writing it as <name>.py would add a third namesake.
-		if fns := inProjects[name]; len(fns) > 1 {
-			for _, f := range fns {
-				ambiguous[name] = append(ambiguous[name], f.ID())
+		if _, top := localByName[slug]; !top && len(inProjects[slug]) > 1 {
+			if _, seen := ambiguous[slug]; !seen {
+				for _, f := range inProjects[slug] {
+					ambiguous[slug] = append(ambiguous[slug], f.ID())
+				}
 			}
 			continue
 		}
