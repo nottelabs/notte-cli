@@ -31,6 +31,9 @@ var (
 
 	FunctionConfigureName string
 
+	// Moves the function into the function project of this name, matched ignoring case, created when the workspace has none. An empty string takes it out of every project.
+	FunctionConfigureProject string
+
 	// JSON document: response-format
 	FunctionConfigureResponseFormat string
 
@@ -53,6 +56,7 @@ func RegisterFunctionConfigureFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSliceVar(&FunctionConfigureExpectedErrors, "expected-errors", []string{}, "Exception class names the function raises on purpose. A failed run whose exception has one of these names in its class hierarchy ends rejected and is never self-healed. Replaces the stored list; send [] to clear it. Omit or send null to leave it unchanged. (repeatable)")
 	cmd.Flags().StringVar(&FunctionConfigureInstructions, "run-instructions", "", "Notes for whoever calls this function: how long a run takes, what the variables mean, what it trips over")
 	cmd.Flags().StringVar(&FunctionConfigureName, "name", "", "name")
+	cmd.Flags().StringVar(&FunctionConfigureProject, "project", "", "Moves the function into the function project of this name, matched ignoring case, created when the workspace has none. An empty string takes it out of every project.")
 	cmd.Flags().StringVar(&FunctionConfigureResponseFormat, "response-format", "", "JSON Schema of run()'s return value, computed by the caller from its pydantic model, as inline JSON, @file, or - for stdin")
 	cmd.Flags().BoolVar(&FunctionConfigureSelfHealing, "self-healing", false, "Let an agent repair the function when a run fails")
 	cmd.Flags().BoolVar(&FunctionConfigureShared, "shared", false, "Enable or disable public code sharing and forking for this function. Source code, including embedded credentials, becomes public. Runs, results and stored runtime secrets remain private. This does not enable public execution. Omit or send null to leave sharing unchanged.")
@@ -89,6 +93,10 @@ func BuildFunctionConfigureRequest(cmd *cobra.Command) (*api.FunctionMetadataUpd
 
 	if FunctionConfigureName != "" {
 		body.Name = &FunctionConfigureName
+	}
+
+	if FunctionConfigureProject != "" {
+		body.Project = &FunctionConfigureProject
 	}
 
 	// response_format (JSON document)

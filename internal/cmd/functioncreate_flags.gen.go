@@ -24,6 +24,9 @@ var (
 	// Function name
 	FunctionCreateName string
 
+	// The name of the function project to create the function in, matched ignoring case. The workspace's project of that name is created when it has none. Without it the function is in no project.
+	FunctionCreateProject string
+
 	// JSON document: response-format
 	FunctionCreateResponseFormat string
 
@@ -40,6 +43,7 @@ func RegisterFunctionCreateFlags(cmd *cobra.Command) {
 	cmd.Flags().StringVar(&FunctionCreateFile, "file", "", "Path to function file (required)")
 	_ = cmd.MarkFlagRequired("file")
 	cmd.Flags().StringVar(&FunctionCreateName, "name", "", "Function name")
+	cmd.Flags().StringVar(&FunctionCreateProject, "project", "", "The name of the function project to create the function in, matched ignoring case. The workspace's project of that name is created when it has none. Without it the function is in no project.")
 	cmd.Flags().StringVar(&FunctionCreateResponseFormat, "response-format", "", "JSON Schema of run()'s return value, computed by the caller from its pydantic model, as inline JSON, @file, or - for stdin")
 	cmd.Flags().StringVar(&FunctionCreateSdkGeneration, "sdk-generation", "", "The Notte SDK release the code runs with: `v19` (notte 1.9) or `v110` (notte 1.10). Python only. Without it, the uploading client's SDK version decides. `v110` code is checked for APIs notte 1.10 removed.")
 	cmd.Flags().BoolVar(&FunctionCreateShared, "shared", false, "Make function public (API default: false)")
@@ -79,6 +83,13 @@ func BuildFunctionCreateBody(cmd *cobra.Command) (io.Reader, string, error) {
 	if FunctionCreateName != "" {
 		if err := writer.WriteField("name", FunctionCreateName); err != nil {
 			return nil, "", fmt.Errorf("failed to write name field: %w", err)
+		}
+	}
+
+	// project
+	if FunctionCreateProject != "" {
+		if err := writer.WriteField("project", FunctionCreateProject); err != nil {
+			return nil, "", fmt.Errorf("failed to write project field: %w", err)
 		}
 	}
 

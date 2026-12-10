@@ -1803,6 +1803,9 @@ type BodyFunctionCreateFunctionsPost struct {
 	File        string  `json:"file"`
 	Name        *string `json:"name,omitempty"`
 
+	// Project The name of the function project to create the function in, matched ignoring case. The workspace's project of that name is created when it has none. Without it the function is in no project.
+	Project *string `json:"project,omitempty"`
+
 	// ResponseFormat JSON Schema of run()'s return value, computed by the caller from its pydantic model
 	ResponseFormat *string `json:"response_format,omitempty"`
 
@@ -3194,6 +3197,9 @@ type FunctionMetadataUpdateRequest struct {
 	ExpectedErrors *[]string `json:"expected_errors,omitempty"`
 	Instructions   *string   `json:"instructions,omitempty"`
 	Name           *string   `json:"name,omitempty"`
+
+	// Project Moves the function into the function project of this name, matched ignoring case, created when the workspace has none. An empty string takes it out of every project.
+	Project *string `json:"project,omitempty"`
 
 	// ResponseFormat JSON Schema of run()'s return value, computed by the caller from its pydantic model
 	ResponseFormat *map[string]interface{} `json:"response_format,omitempty"`
