@@ -30,6 +30,7 @@ func configureCmd(t *testing.T) *cobra.Command {
 		FunctionConfigureExpectedErrors = []string{}
 		FunctionConfigureShared = false
 		FunctionConfigureDeletionProtected = false
+		FunctionConfigureProject = ""
 	})
 	return cmd
 }
@@ -724,5 +725,53 @@ func TestFunctionDelete_ReportsDeletionProtection(t *testing.T) {
 	}
 	if !strings.Contains(err.Error(), "deletion protection") {
 		t.Errorf("error = %q, want it to name deletion protection", err)
+	}
+}
+
+// --project alone is a change, and an explicitly empty value is sent as ""
+// because the API reads it as "take the function out of every project".
+func TestFunctionConfigure_SendsProject(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		value string
+	}{
+		{"set", "Scrapers"},
+		{"clear", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := setupFunctionTest(t)
+			server.AddResponse("/functions/"+functionIDTest, 200, functionJSON())
+
+			origFormat := outputFormat
+			outputFormat = "json"
+			t.Cleanup(func() { outputFormat = origFormat })
+
+			cmd := configureCmd(t)
+			if err := cmd.Flags().Set("project", tc.value); err != nil {
+				t.Fatalf("setting --project: %v", err)
+			}
+
+			testutil.CaptureOutput(func() {
+				if err := runFunctionConfigure(cmd, nil); err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+			})
+
+			requests := server.Requests("/functions/" + functionIDTest)
+			if len(requests) != 1 {
+				t.Fatalf("got %d requests, want 1", len(requests))
+			}
+			body := requestBody(t, requests[0])
+			got, ok := body["project"]
+			if !ok {
+				t.Fatalf("project missing from body %v", body)
+			}
+			if got != tc.value {
+				t.Errorf("project = %v, want %q", got, tc.value)
+			}
+			if len(body) != 1 {
+				t.Errorf("body = %v, want only project", body)
+			}
+		})
 	}
 }

@@ -545,6 +545,39 @@ func TestFunctionsConfigureMetadata(t *testing.T) {
 	t.Log("Function configure metadata path exercised against live API")
 }
 
+// --project on create and configure reaches the live API: a function is created
+// in a project, moved to another one, then taken out of every project with
+// --project "", which the API reads as "no project" rather than "unchanged".
+// The names are fixed: the API has no endpoint to delete a project.
+func TestFunctionsProject(t *testing.T) {
+	tmpFile := createTempFunctionFile(t)
+	result := runCLI(t, "functions", "create", "--file", tmpFile,
+		"--name", "project-flag-source", "--project", "cli-integration-project-a")
+	requireSuccess(t, result)
+
+	var createResp struct {
+		FunctionID string `json:"function_id"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &createResp); err != nil {
+		t.Fatalf("Failed to parse create response: %v", err)
+	}
+	if createResp.FunctionID == "" {
+		t.Fatal("No function ID returned from create command")
+	}
+	defer cleanupFunction(t, createResp.FunctionID)
+	t.Logf("create --project response: %s", result.Stdout)
+
+	result = runCLI(t, "functions", "configure", "--function-id", createResp.FunctionID,
+		"--project", "cli-integration-project-b")
+	requireSuccess(t, result)
+	t.Logf("configure --project response: %s", result.Stdout)
+
+	result = runCLI(t, "functions", "configure", "--function-id", createResp.FunctionID,
+		"--project", "")
+	requireSuccess(t, result)
+	t.Logf("configure --project \"\" response: %s", result.Stdout)
+}
+
 func TestFunctionsShowNonexistent(t *testing.T) {
 	// Try to show a non-existent function
 	result := runCLI(t, "functions", "show", "--function-id", "00000000-0000-0000-0000-000000000000")
