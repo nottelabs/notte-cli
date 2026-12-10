@@ -637,3 +637,99 @@ func TestTypeCheckingSetByAnotherModuleStillBlocksHoisting(t *testing.T) {
 	})
 	mustContain(t, msg, "codec")
 }
+
+// A regular package (a directory with __init__.py) takes precedence over a
+// module of the same name, so `from .pkg import sub` imports the package even
+// when pkg.py exists. Inlining pkg.py instead left `helper = sub` unbound.
+func TestPackageTakesPrecedenceOverSameNamedModule(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":         "from .pkg import sub as helper\n\n\ndef run():\n    return helper.go()\n",
+		"fn/pkg.py":          "X = 1\n",
+		"fn/pkg/__init__.py": "",
+		"fn/pkg/sub.py":      "def go():\n    return 1\n",
+	})
+	mustContain(t, msg, "fn/main.py:1", "cannot inline a package", "fn/pkg/__init__.py", "from .pkg.<module> import")
+}
+
+// A namespace directory (no __init__.py) loses to a module of the same name,
+// as in Python: pkg.py is the target, and it has no `sub`, so Python raises
+// ImportError. The bundle must refuse rather than emit `helper = sub`.
+func TestModuleShadowingNamespaceDirectoryIsChecked(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":    "from .pkg import sub as helper\n\n\ndef run():\n    return helper.go()\n",
+		"fn/pkg.py":     "X = 1\n",
+		"fn/pkg/sub.py": "def go():\n    return 1\n",
+	})
+	mustContain(t, msg, "fn/main.py:1", `"sub"`, "fn/pkg.py", "fn/pkg directory")
+}
+
+// Every name a relative import asks for must be bound at the target's module
+// scope, aliased or not; otherwise Python raises ImportError where the bundle
+// would raise NameError, or run with the name missing.
+func TestImportedNameMustBeBoundInTarget(t *testing.T) {
+	for name, main := range map[string]string{
+		"plain":   "from .helper import missing\n\n\ndef run():\n    return missing()\n",
+		"aliased": "from .helper import value, missing as m\n\n\ndef run():\n    return m()\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			msg := wantErr(t, map[string]string{
+				"fn/main.py":   main,
+				"fn/helper.py": "value = 1\n\n\ndef other():\n    return value\n",
+			})
+			mustContain(t, msg, "fn/main.py:1", `"missing"`, "fn/helper.py")
+		})
+	}
+}
+
+// Names the target binds count however they are bound: a def imported under
+// an alias, its own absolute import, a re-exported relative import, a
+// module-level block, and a global declared in a function.
+func TestImportedNamesBoundInTargetAreAccepted(t *testing.T) {
+	code := wantOK(t, map[string]string{
+		"fn/main.py": "from .helper import go as helper_go, json, shared, VALUE, COUNT, dumps as encode\n\n\n" +
+			"def run():\n    return helper_go(), json, shared, VALUE, COUNT, encode\n",
+		"fn/helper.py": "import json\nfrom json import dumps\nfrom .shared import shared\n\n" +
+			"try:\n    VALUE = 1\nexcept ImportError:\n    VALUE = 2\n\n\n" +
+			"def go():\n    return 1\n\n\ndef bump():\n    global COUNT\n    COUNT = 1\n",
+		"fn/shared.py": "def shared():\n    return 1\n",
+	})
+	mustContain(t, code, "helper_go = go", "encode = dumps", "import json", "from json import dumps")
+}
+
+// A re-exported name must exist where it is re-exported from as well.
+func TestReExportedNameMustBeBoundInItsSource(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from .helper import shared\n\n\ndef run():\n    return shared()\n",
+		"fn/helper.py": "from .shared import shared\n",
+		"fn/shared.py": "def other():\n    return 1\n",
+	})
+	mustContain(t, msg, "fn/helper.py:1", `"shared"`, "fn/shared.py")
+}
+
+// A name bound only under typing's TYPE_CHECKING is never bound at run time,
+// so importing it fails in Python and is refused here.
+func TestImportedNameBoundOnlyUnderTypeCheckingIsRefused(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py":   "from .helper import Decimal\n\n\ndef run():\n    return Decimal(1)\n",
+		"fn/helper.py": "from typing import TYPE_CHECKING\n\nif TYPE_CHECKING:\n    from decimal import Decimal\n",
+	})
+	mustContain(t, msg, "fn/main.py:1", `"Decimal"`, "fn/helper.py")
+}
+
+// A target whose names cannot be known (an absolute star import, a
+// module-level match) is refused outright, never assumed to bind what is
+// asked of it.
+func TestImportFromAModuleWithUnknowableNamesIsRefused(t *testing.T) {
+	for name, c := range map[string]struct{ helper, want string }{
+		"star":  {"from os.path import *\n", "os.path"},
+		"match": {"match 1:\n    case join:\n        pass\n", "match"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			msg := wantErr(t, map[string]string{
+				"fn/main.py":   "from .helper import join\n\n\ndef run():\n    return join('a', 'b')\n",
+				"fn/helper.py": c.helper,
+			})
+			mustContain(t, msg, "fn/helper.py", c.want)
+		})
+	}
+}
