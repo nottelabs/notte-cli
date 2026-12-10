@@ -18,6 +18,8 @@ builds:
       - -X main.version={{.Version}}
       - -X main.commit={{.ShortCommit}}
       - -X main.date={{.Date}}
+      # Error reporting (README "Telemetry"); empty when the secret is unset.
+      - -X main.sentryDSN={{ index .Env "NOTTE_CLI_SENTRY_DSN" }}
 
   - id: notte-other
     main: ./cmd/notte
@@ -35,6 +37,8 @@ builds:
       - -X main.version={{.Version}}
       - -X main.commit={{.ShortCommit}}
       - -X main.date={{.Date}}
+      # Error reporting (README "Telemetry"); empty when the secret is unset.
+      - -X main.sentryDSN={{ index .Env "NOTTE_CLI_SENTRY_DSN" }}
 
 # Sign the darwin binaries with the Notte Labs Developer ID Application
 # certificate and notarize them. macOS ties a Keychain "Always Allow" to the

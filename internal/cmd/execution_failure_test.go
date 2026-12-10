@@ -1,10 +1,12 @@
 package cmd
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	"github.com/nottelabs/notte-cli/internal/telemetry"
 )
 
 func strPtr(s string) *string { return &s }
@@ -66,5 +68,21 @@ func TestExecutionFailureError_NothingToGoOn(t *testing.T) {
 
 	if got := err.Error(); got != "action failed" {
 		t.Fatalf("unexpected error: %q", got)
+	}
+}
+
+// An error report of a failed page action sends only its type: the reason is
+// text from the page.
+func TestExecutionFailureError_ReportsOnlyTheType(t *testing.T) {
+	detail := &api.SerializedError{ErrorType: "ActionExecutionError", DevMessage: "button 'Pay Jane Doe' not found"}
+	var reportable telemetry.Reportable
+	if !errors.As(executionFailureError(detail, nil, ""), &reportable) {
+		t.Fatal("a page action failure is not reportable")
+	}
+	if got := reportable.ReportMessage(); got != "page action failed: ActionExecutionError" {
+		t.Fatalf("report message %q", got)
+	}
+	if !errors.As(executionFailureError(nil, nil, "click failed"), &reportable) || reportable.ReportMessage() != "page action failed" {
+		t.Fatal("a failure without a type should report only that it failed")
 	}
 }

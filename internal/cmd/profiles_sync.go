@@ -16,6 +16,7 @@ import (
 
 	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/browser"
+	"github.com/nottelabs/notte-cli/internal/telemetry"
 )
 
 var (
@@ -79,12 +80,17 @@ func runProfilesSync(cmd *cobra.Command, args []string) error {
 	var err error
 	label := "Live browser"
 	if syncCDPURL != "" {
+		telemetry.SetTag("browser", "cdp")
 		result, err = browser.ReadCDPState(readCtx, syncCDPURL, syncDomains)
 	} else {
+		if b, ok := browser.BrowserByID(syncBrowser); ok {
+			telemetry.SetTag("browser", b.ID)
+		}
 		profile, resolveErr := resolveLocalProfile()
 		if resolveErr != nil {
 			return resolveErr
 		}
+		telemetry.SetTag("browser", profile.Browser.ID)
 		label = fmt.Sprintf("%s - %s", profile.Browser.DisplayName, profile.Name)
 		PrintInfo(fmt.Sprintf("Reading browser state from %s ...", label))
 		result, err = profile.ReadState(syncDomains)

@@ -654,6 +654,7 @@ func fillViewerURLs(ctx context.Context, client *api.NotteClient, sessions []api
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer reportGoroutinePanic()
 			slots <- struct{}{}
 			defer func() { <-slots }()
 			resp, err := client.Client().SessionStatusWithResponse(ctx, session.SessionId, &api.SessionStatusParams{})
@@ -946,6 +947,7 @@ func startSessions(ctx context.Context, client *api.NotteClient, body *api.Sessi
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
+			defer reportGoroutinePanic()
 			resp, err := client.Client().SessionStartWithResponse(ctx, &api.SessionStartParams{}, *body, editors...)
 			spinUps[i] = time.Since(requested)
 			if err != nil {
@@ -1530,6 +1532,7 @@ func downloadNetworkLogs(logs *api.NetworkLogsResponse, outputPath string) error
 		wg.Add(1)
 		go func(t downloadTask) {
 			defer wg.Done()
+			defer reportGoroutinePanic()
 			if err := downloadFile(t.url, filepath.Join(t.dir, t.filename)); err != nil {
 				errChan <- fmt.Errorf("failed to download %s: %w", t.filename, err)
 				return
