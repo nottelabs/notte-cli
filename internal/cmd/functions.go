@@ -627,7 +627,7 @@ func runFunctionConfigure(cmd *cobra.Command, args []string) error {
 		{"run-instructions", FunctionConfigureInstructions},
 		{"default-runtime", FunctionConfigureDefaultRuntime},
 	}
-	anyChanged := cmd.Flags().Changed("self-healing") || cmd.Flags().Changed("response-format") || cmd.Flags().Changed("shared") || cmd.Flags().Changed("deletion-protected") || cmd.Flags().Changed("expected-errors")
+	anyChanged := cmd.Flags().Changed("self-healing") || cmd.Flags().Changed("response-format") || cmd.Flags().Changed("shared") || cmd.Flags().Changed("deletion-protected") || cmd.Flags().Changed("expected-errors") || cmd.Flags().Changed("project")
 	for _, f := range stringFlags {
 		if !cmd.Flags().Changed(f.name) {
 			continue
@@ -641,7 +641,7 @@ func runFunctionConfigure(cmd *cobra.Command, args []string) error {
 		}
 	}
 	if !anyChanged {
-		return errUsage("nothing to configure: pass --name, --description, --domain, --run-instructions, --default-runtime, --response-format, --expected-errors, --self-healing, --deletion-protected, and/or --shared")
+		return errUsage("nothing to configure: pass --name, --description, --domain, --run-instructions, --default-runtime, --project, --response-format, --expected-errors, --self-healing, --deletion-protected, and/or --shared")
 	}
 	if cmd.Flags().Changed("default-runtime") {
 		if err := validateRuntime("default-runtime", FunctionConfigureDefaultRuntime); err != nil {
@@ -657,6 +657,11 @@ func runFunctionConfigure(cmd *cobra.Command, args []string) error {
 	body, err := BuildFunctionConfigureRequest(cmd)
 	if err != nil {
 		return err
+	}
+	// The API reads an empty project as "take it out of every project", so an
+	// explicit --project "" is sent; the generated builder would drop it.
+	if cmd.Flags().Changed("project") {
+		body.Project = &FunctionConfigureProject
 	}
 
 	ctx, cancel := GetContextWithTimeout(cmd.Context())
