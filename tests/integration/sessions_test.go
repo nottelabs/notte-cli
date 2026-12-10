@@ -268,3 +268,37 @@ func TestSessionsStatusNonexistent(t *testing.T) {
 	requireFailure(t, result)
 	t.Log("Correctly failed to get status of non-existent session")
 }
+
+// TestSessionsCodeUnsupportedAction checks that a session code export the API
+// cannot produce (501) fails at once with the API's explanation, without the
+// retries a 5xx otherwise gets.
+func TestSessionsCodeUnsupportedAction(t *testing.T) {
+	result := runCLI(t, "sessions", "start")
+	requireSuccess(t, result)
+	var startResp struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &startResp); err != nil || startResp.SessionID == "" {
+		t.Fatalf("Failed to parse session start response: %v %s", err, result.Stdout)
+	}
+	sessionID := startResp.SessionID
+	defer cleanupSession(t, sessionID)
+
+	result = runCLIWithTimeout(t, 120*time.Second, "page", "goto", "https://example.com", "--session-id", sessionID)
+	requireSuccess(t, result)
+	// mouse_move is an action session code export does not support yet.
+	result = runCLIWithTimeout(t, 120*time.Second, "sessions", "execute", "--session-id", sessionID,
+		"--action", `{"type":"mouse_move","x":10,"y":10}`)
+	requireSuccess(t, result)
+
+	started := time.Now()
+	result = runCLIWithTimeout(t, 120*time.Second, "sessions", "code", "--session-id", sessionID)
+	requireFailure(t, result)
+	if !containsString(result.Stderr, "mouse_move") {
+		t.Errorf("expected the API's explanation naming mouse_move, got stderr: %s", result.Stderr)
+	}
+	// Three retries would add at least 1 + 2 + 4 s of backoff.
+	if elapsed := time.Since(started); elapsed > 6*time.Second {
+		t.Errorf("sessions code took %s: a 501 must not be retried", elapsed)
+	}
+}
