@@ -745,14 +745,25 @@ func TestImportFromAModuleWithUnknowableNamesIsRefused(t *testing.T) {
 	}
 }
 
-// `from __future__ import annotations` binds annotations, and the artifact
-// keeps that import, so importing the name from such a module still works.
-func TestFutureAnnotationsNameIsImportable(t *testing.T) {
-	code := wantOK(t, map[string]string{
-		"fn/main.py":   "from .helper import annotations\n\n\ndef run():\n    return annotations\n",
-		"fn/helper.py": "from __future__ import annotations\n\n\ndef helper() -> int:\n    return 1\n",
-	})
-	if got := runArtifact(t, code, `ns["run"]().compiler_flag > 0`); got != "True" {
-		t.Fatalf("run() = %q, want the __future__ feature", got)
+// The name a __future__ import binds is a compiler feature the bundle hoists to
+// its top, not a value of the module. Importing it from a helper is refused:
+// another module's definition of the name would win once hoisted, and an alias
+// of it would not survive.
+func TestFutureAnnotationsNameIsNotImportable(t *testing.T) {
+	for _, imp := range []string{"from .helper import annotations\n", "from .helper import annotations as feature\n"} {
+		msg := wantErr(t, map[string]string{
+			"fn/main.py":   imp + "\n\ndef run():\n    return 1\n",
+			"fn/helper.py": "from __future__ import annotations\n\n\ndef helper() -> int:\n    return 1\n",
+		})
+		mustContain(t, msg, "fn/main.py:1", "annotations", "__future__")
 	}
+}
+
+// The bundle keeps one plain `from __future__ import annotations`, so an alias
+// would be dropped and leave its name unbound.
+func TestAliasedFutureImportIsRefused(t *testing.T) {
+	msg := wantErr(t, map[string]string{
+		"fn/main.py": "from __future__ import annotations as ann\n\n\ndef run():\n    return ann\n",
+	})
+	mustContain(t, msg, "fn/main.py:1", "__future__", "alias")
 }

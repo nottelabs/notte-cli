@@ -220,6 +220,12 @@ func load(fsys fs.FS, p string) (*module, error) {
 			if len(im.Names) != 1 || im.Names[0].Name != "annotations" {
 				return nil, errAt(p, s.StartLine, "only 'from __future__ import annotations' is allowed", "")
 			}
+			if im.Names[0].Alias != "" {
+				// The bundle keeps one plain future import at its top, so the
+				// alias would be dropped and its name left unbound.
+				return nil, errAt(p, s.StartLine, "an alias on a __future__ import cannot be kept by the bundle",
+					"drop the alias: from __future__ import annotations")
+			}
 		case ImportRelative:
 			if im.Star {
 				return nil, errAt(p, s.StartLine, "star imports cannot be flattened",
@@ -391,9 +397,10 @@ func checkCollisions(order []string, mods map[string]*module) (map[string]map[st
 					bound[p][b.name] = true
 				}
 				// Relative imports are only ever at module level: load refuses
-				// one in a block. `from __future__ import annotations` binds
-				// annotations too, and emit keeps it.
-				if im, ok := ParseImport(s); ok && (im.Kind == ImportRelative || im.Kind == ImportFuture) && pl.module {
+				// one in a block. A __future__ import does not count: it is
+				// hoisted to the top of the bundle, where another module's
+				// definition of the name would win (checkImportedNames).
+				if im, ok := ParseImport(s); ok && im.Kind == ImportRelative && pl.module {
 					for _, n := range im.Bindings() {
 						bound[p][n] = true
 					}
@@ -474,6 +481,11 @@ func checkImportedNames(order []string, mods map[string]*module, bound map[strin
 				if bound[dep][n.Name] {
 					continue
 				}
+				if isFutureName(mods[dep], n.Name) {
+					return errAt(p, im.Stmt.StartLine,
+						fmt.Sprintf("%q in %s is a __future__ feature, not a value the module defines", n.Name, dep),
+						"write 'from __future__ import annotations' in this file instead")
+				}
 				hint := fmt.Sprintf("define %s at the top level of %s, or import it from the module that does", n.Name, dep)
 				if mods[dep].shadowsDir {
 					dir := strings.TrimSuffix(dep, ".py")
@@ -485,6 +497,23 @@ func checkImportedNames(order []string, mods map[string]*module, bound map[strin
 		}
 	}
 	return nil
+}
+
+// isFutureName reports whether name is bound in m by its
+// `from __future__ import annotations`: a compiler feature the bundle hoists to
+// its top, not a value of the module.
+func isFutureName(m *module, name string) bool {
+	for _, im := range m.imports {
+		if im.Kind != ImportFuture {
+			continue
+		}
+		for _, n := range im.Bindings() {
+			if n == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // starImport is the absolute `from x import *` a module-scope statement
