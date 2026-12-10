@@ -291,14 +291,23 @@ func TestSessionsCodeUnsupportedAction(t *testing.T) {
 		"--action", `{"type":"mouse_move","x":10,"y":10}`)
 	requireSuccess(t, result)
 
+	// The same CLI start-up and one API round trip, as a baseline for the code request.
 	started := time.Now()
+	result = runCLIWithTimeout(t, 120*time.Second, "sessions", "status", "--session-id", sessionID)
+	requireSuccess(t, result)
+	baseline := time.Since(started)
+
+	started = time.Now()
 	result = runCLIWithTimeout(t, 120*time.Second, "sessions", "code", "--session-id", sessionID)
 	requireFailure(t, result)
+	elapsed := time.Since(started)
 	if !containsString(result.Stderr, "mouse_move") {
 		t.Errorf("expected the API's explanation naming mouse_move, got stderr: %s", result.Stderr)
 	}
-	// Three retries would add at least 1 + 2 + 4 s of backoff.
-	if elapsed := time.Since(started); elapsed > 6*time.Second {
-		t.Errorf("sessions code took %s: a 501 must not be retried", elapsed)
+	// Three retries wait at least 0.75 + 1.5 + 3 s (backoff with -25% jitter), so a
+	// margin of 4.5 s over the baseline leaves room for a slower export without
+	// letting retries pass.
+	if elapsed > baseline+4500*time.Millisecond {
+		t.Errorf("sessions code took %s (status took %s): a 501 must not be retried", elapsed, baseline)
 	}
 }
