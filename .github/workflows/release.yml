@@ -23,6 +23,15 @@ jobs:
         with:
           fetch-depth: 0
 
+      # GoReleaser uploads into the tag's draft and then publishes it. Stop
+      # before any upload if the tag has no draft or already has a published
+      # release, which would leave a published release without files.
+      - name: Check the tag's releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: bash scripts/check-release-tag.sh "$TAG"
+
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
         with:
           go-version-file: go.mod
