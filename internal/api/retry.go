@@ -39,6 +39,13 @@ func (c *RetryConfig) ShouldRetry(statusCode int, method string, attempt int) bo
 		return false
 	}
 
+	// Don't retry Not Implemented: the server cannot do this request at all, so
+	// another attempt gets the same answer (for example a session whose code
+	// export uses an action the exporter does not support yet)
+	if statusCode == http.StatusNotImplemented {
+		return false
+	}
+
 	// Only retry 5xx for idempotent methods
 	if statusCode >= 500 && statusCode < 600 {
 		return isIdempotent(method)

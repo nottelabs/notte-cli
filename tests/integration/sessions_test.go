@@ -268,3 +268,46 @@ func TestSessionsStatusNonexistent(t *testing.T) {
 	requireFailure(t, result)
 	t.Log("Correctly failed to get status of non-existent session")
 }
+
+// TestSessionsCodeUnsupportedAction checks that a session code export the API
+// cannot produce (501) fails at once with the API's explanation, without the
+// retries a 5xx otherwise gets.
+func TestSessionsCodeUnsupportedAction(t *testing.T) {
+	result := runCLI(t, "sessions", "start")
+	requireSuccess(t, result)
+	var startResp struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &startResp); err != nil || startResp.SessionID == "" {
+		t.Fatalf("Failed to parse session start response: %v %s", err, result.Stdout)
+	}
+	sessionID := startResp.SessionID
+	defer cleanupSession(t, sessionID)
+
+	result = runCLIWithTimeout(t, 120*time.Second, "page", "goto", "https://example.com", "--session-id", sessionID)
+	requireSuccess(t, result)
+	// mouse_move is an action session code export does not support yet.
+	result = runCLIWithTimeout(t, 120*time.Second, "sessions", "execute", "--session-id", sessionID,
+		"--action", `{"type":"mouse_move","x":10,"y":10}`)
+	requireSuccess(t, result)
+
+	// The same CLI start-up and one API round trip, as a baseline for the code request.
+	started := time.Now()
+	result = runCLIWithTimeout(t, 120*time.Second, "sessions", "status", "--session-id", sessionID)
+	requireSuccess(t, result)
+	baseline := time.Since(started)
+
+	started = time.Now()
+	result = runCLIWithTimeout(t, 120*time.Second, "sessions", "code", "--session-id", sessionID)
+	requireFailure(t, result)
+	elapsed := time.Since(started)
+	if !containsString(result.Stderr, "mouse_move") {
+		t.Errorf("expected the API's explanation naming mouse_move, got stderr: %s", result.Stderr)
+	}
+	// Three retries wait at least 0.75 + 1.5 + 3 s (backoff with -25% jitter), so a
+	// margin of 4.5 s over the baseline leaves room for a slower export without
+	// letting retries pass.
+	if elapsed > baseline+4500*time.Millisecond {
+		t.Errorf("sessions code took %s (status took %s): a 501 must not be retried", elapsed, baseline)
+	}
+}

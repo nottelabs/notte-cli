@@ -36,6 +36,7 @@ func TestRetryConfig_ShouldRetry(t *testing.T) {
 		{"429 fourth attempt", 429, "GET", 3, false}, // Don't retry rate limits
 		{"500 GET", 500, "GET", 0, true},
 		{"500 POST", 500, "POST", 0, false}, // Non-idempotent
+		{"501 GET", 501, "GET", 0, false},   // Not Implemented: a retry gets the same answer
 		{"502 GET", 502, "GET", 0, true},
 		{"400 any", 400, "GET", 0, false}, // Client error
 		{"401 any", 401, "GET", 0, false}, // Auth error
