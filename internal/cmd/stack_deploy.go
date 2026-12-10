@@ -45,12 +45,46 @@ func init() {
 		"Schedule even when required secrets are not configured")
 }
 
-// plannedWrite is one function about to be created or updated.
+// plannedWrite is one function about to be created, updated or moved.
 type plannedWrite struct {
 	fn       project.Function
 	artifact *bundle.Result
 	// existingID is empty for a create.
 	existingID string
+	// upload is false when only the function's project changes.
+	upload bool
+	// project is the project to send, nil to send none. On a create it is the
+	// folder's project; on an update it is set only when the project changes,
+	// and "" takes the function out of the project deploy put it in.
+	project *string
+	// recorded is the project the lock says deploy last set, kept when
+	// project is nil.
+	recorded string
+	// movedFrom is the function's old path in the lock when its folder moved:
+	// the same function, found by its deployed name, now somewhere else.
+	movedFrom string
+}
+
+// verb is what the write does, for the prompt and the report.
+func (w plannedWrite) verb() string {
+	switch {
+	case w.existingID == "":
+		return "create"
+	case !w.upload:
+		return "move"
+	}
+	return "update"
+}
+
+// projectNote describes the project a write sends, "" when it sends none.
+func (w plannedWrite) projectNote() string {
+	switch {
+	case w.project == nil:
+		return ""
+	case *w.project == "":
+		return fmt.Sprintf("out of project %q", w.recorded)
+	}
+	return fmt.Sprintf("into project %q", *w.project)
 }
 
 func runStackDeploy(cmd *cobra.Command, args []string) error {
@@ -58,16 +92,14 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	if len(args) == 1 {
 		target = args[0]
 	}
-	// A function in a project cannot be deployed at all yet. Said before
-	// validation, which needs credentials and tools that could fail first and
-	// hide the reason.
-	// The same selection is then validated and deployed, so nothing the
-	// refusal did not see can be uploaded.
 	cfg, selected, err := selectStack(target)
 	if err != nil {
 		return err
 	}
-	if err := refuseProjectDeploys(selected, cfg.Project.FunctionsDir); err != nil {
+	// Every function on disk, not only the selected ones: a lock entry whose
+	// path is gone is a function that moved or was removed.
+	all, err := project.Discover(cfg)
+	if err != nil {
 		return err
 	}
 
@@ -94,35 +126,17 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	ctx, cancel := GetContextWithTimeout(cmd.Context())
 	defer cancel()
 
-	remote, err := remoteFunctionsByName(ctx, client)
+	remote, err := listAllFunctions(ctx, client)
 	if err != nil {
 		return err
 	}
-
-	var writes []plannedWrite
-	var unchanged []string
-	for _, fn := range prep.selected {
-		art := prep.artifacts[fn.ID()]
-		state, known := lock.State(fn.Entrypoint, env)
-		if known && state.SourceSHA256 == art.SourceSHA256 {
-			unchanged = append(unchanged, fn.ID())
-			continue
-		}
-
-		w := plannedWrite{fn: fn, artifact: art, existingID: state.FunctionID}
-		if w.existingID == "" {
-			// Nothing in the lock, but a function of this name upstream. The
-			// API has no unique constraint on name, so creating would silently
-			// make a second one while callers keep the id of the first.
-			if id, clash := remote[deployName(prep.config[fn.ID()], fn.Name)]; clash && !stackDeployForceCreate {
-				return fmt.Errorf(
-					"%q already exists in %s but is not in %s, so deploying would create a duplicate.\n"+
-						"  adopt the existing one:  notte stack pull --env %s\n"+
-						"  or create a second:      --force-create   (existing id %s)",
-					fn.Name, env, project.LockName, env, id)
-			}
-		}
-		writes = append(writes, w)
+	present := make(map[string]bool, len(all))
+	for _, fn := range all {
+		present[fn.Entrypoint] = true
+	}
+	writes, unchanged, err := planWrites(prep, lock, env, remote, present, stackDeployForceCreate)
+	if err != nil {
+		return err
 	}
 
 	for _, name := range unchanged {
@@ -145,36 +159,69 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	var refused int
 	for _, w := range writes {
 		fc := prep.config[w.fn.ID()]
+		if !w.upload {
+			// Only the project changed: the code deployed is already this code.
+			if err := moveToProject(ctx, client, w, lock, env, prep.cfg.Root); err != nil {
+				return err
+			}
+			PrintInfo(fmt.Sprintf("  moved    %-24s %s", w.fn.ID(), w.projectNote()))
+			deployed = append(deployed, map[string]any{
+				"name": w.fn.ID(), "function_id": w.existingID, "action": "moved", "project": *w.project,
+			})
+			continue
+		}
+
 		result, err := uploadFunction(ctx, client, fc, w)
 		if err != nil {
 			// Record nothing: the write did not land.
-			return fmt.Errorf("%s: %w", w.fn.Name, err)
+			return fmt.Errorf("%s: %w", w.fn.ID(), err)
 		}
 
 		// The hash advances to what was pushed even though the version may not
 		// have been read back. Tying it to the read-back means a transient
 		// error on the confirmation mints a duplicate version on the next run.
+		// A create carried its project; an update records the old one until
+		// the move below lands, so a failed move is retried next time.
+		recorded := w.recorded
+		if w.existingID == "" && w.project != nil {
+			recorded = *w.project
+		}
 		lock.Record(w.fn.Entrypoint, env, project.EnvState{
 			FunctionID:     result.id,
 			Version:        result.version,
 			SourceSHA256:   w.artifact.SourceSHA256,
 			ArtifactSHA256: w.artifact.ArtifactSHA256,
+			Project:        recorded,
 		})
+		if w.movedFrom != "" {
+			lock.Forget(w.movedFrom, env)
+		}
 		if err := lock.Save(prep.cfg.Root); err != nil {
 			return err
 		}
 
-		verb := "updated"
-		if w.existingID == "" {
-			verb = "created"
+		verb := w.verb() + "d"
+		PrintInfo(fmt.Sprintf("  %s  %-24s %s", verb, w.fn.ID(), result.version))
+		entry := map[string]any{
+			"name": w.fn.ID(), "function_id": result.id, "version": result.version,
+			"action": verb,
 		}
-		PrintInfo(fmt.Sprintf("  %s  %-24s %s", verb, w.fn.Name, result.version))
+		if w.movedFrom != "" {
+			PrintInfo("       moved from " + w.movedFrom)
+			entry["moved_from"] = w.movedFrom
+		}
+		if w.project != nil {
+			if w.existingID != "" {
+				if err := moveToProject(ctx, client, w, lock, env, prep.cfg.Root); err != nil {
+					return err
+				}
+			}
+			PrintInfo("       " + w.projectNote())
+			entry["project"] = *w.project
+		}
 
 		missing := missingSecrets(result.requiredSecrets, configured)
-		entry := map[string]any{
-			"name": w.fn.Name, "function_id": result.id, "version": result.version,
-			"action": verb, "missing_secrets": missing,
-		}
+		entry["missing_secrets"] = missing
 		// Metadata is applied on every deploy, not only at create. Sending it
 		// with the multipart upload sets it once and then never again, so an
 		// edit to name or description in notte.toml would silently never
@@ -215,7 +262,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 			PrintInfo("       NOT scheduled — a scheduled run would fail preflight (--allow-missing-secrets to override)")
 		default:
 			if err := applySchedule(ctx, client, result.id, cron, fc.CronVariables); err != nil {
-				return fmt.Errorf("%s: schedule: %w", w.fn.Name, err)
+				return fmt.Errorf("%s: schedule: %w", w.fn.ID(), err)
 			}
 			entry["scheduled"] = true
 			PrintInfo(fmt.Sprintf("       scheduled  %s", cron))
@@ -244,11 +291,17 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 func confirmWrites(writes []plannedWrite, env string) error {
 	PrintInfo(fmt.Sprintf("\nAbout to write %d function(s) to %s:", len(writes), env))
 	for _, w := range writes {
-		verb := "update"
-		if w.existingID == "" {
-			verb = "create"
+		line := fmt.Sprintf("  %-7s %-24s", w.verb(), w.fn.ID())
+		if w.upload {
+			line += " " + short(w.artifact.ArtifactSHA256)
 		}
-		PrintInfo(fmt.Sprintf("  %-7s %-24s %s", verb, w.fn.Name, short(w.artifact.ArtifactSHA256)))
+		if note := w.projectNote(); note != "" {
+			line += "  " + note
+		}
+		if w.movedFrom != "" {
+			line += "  (moved from " + w.movedFrom + ")"
+		}
+		PrintInfo(line)
 	}
 	if stackDeployYes || skipConfirmation {
 		return nil
@@ -289,34 +342,138 @@ func confirmDeploy(in io.Reader, out io.Writer, env string) (bool, error) {
 	return response == "y" || response == "yes", nil
 }
 
-// missingProjectAPI is what the API lacks before deploy can put a function in
-// its function project.
-const missingProjectAPI = `  The Notte API has no route an API key can use to list or create function
-  projects, or to put a function in one: the console manages projects with a
-  signed-in session, and POST /functions never sets a project. Missing:
-    GET  /functions/projects       list the workspace's projects (id, name)
-    POST /functions/projects       create one ({name}; projects have no description yet)
-    project_id on POST /functions and PATCH /functions/{id}, and in GET /functions`
-
-// refuseProjectDeploys stops a deploy that includes functions in a function
-// project, before anything is uploaded. Deploying them outside their project
-// would leave them in the wrong place in the console and, since names are
-// only unique per project, could collide with another project's function.
-func refuseProjectDeploys(selected []project.Function, functionsDir string) error {
-	var inProjects []string
-	for _, fn := range selected {
-		if fn.Project != nil {
-			inProjects = append(inProjects, fmt.Sprintf("%s (project %q, %s/%s)",
-				fn.ID(), fn.Project.Name, fn.Project.Dir, project.ProjectMarker))
+// planWrites decides what deploy writes: each selected function that is new,
+// whose sources changed, or whose project folder changed since the last
+// deploy to env.
+//
+// A function's project comes from its folder, never from the remote side,
+// which no API response reports. A function outside every project folder
+// sends no project, so one the console put in a project stays there; deploy
+// takes a function out of a project only when the lock says deploy put it in.
+func planWrites(prep *prepared, lock *project.Lock, env string,
+	remote []api.FunctionListItemResponse, present map[string]bool, forceCreate bool,
+) ([]plannedWrite, []string, error) {
+	remoteName := make(map[string]string, len(remote))
+	for _, f := range remote {
+		if f.Name != nil {
+			remoteName[f.FunctionId] = *f.Name
 		}
 	}
-	if len(inProjects) == 0 {
+
+	// Functions this lock already tracks in env, at any path. They are never
+	// duplicates of a new function: names repeat across projects.
+	tracked := map[string]bool{}
+	// Lock entries whose path is gone, by the name their function has
+	// upstream: a function that moved to another folder is one of these.
+	moved := map[string][]string{}
+	for _, entry := range lock.Functions {
+		st, ok := entry.Envs[env]
+		if !ok {
+			continue
+		}
+		tracked[st.FunctionID] = true
+		if name, up := remoteName[st.FunctionID]; up && !present[entry.Path] {
+			moved[name] = append(moved[name], entry.Path)
+		}
+	}
+	untracked := map[string]string{}
+	for _, f := range remote {
+		if f.Name != nil && !tracked[f.FunctionId] {
+			untracked[*f.Name] = f.FunctionId
+		}
+	}
+
+	var writes []plannedWrite
+	var unchanged []string
+	for _, fn := range prep.selected {
+		art := prep.artifacts[fn.ID()]
+		name := deployName(prep.config[fn.ID()], fn.Name)
+		state, known := lock.State(fn.Entrypoint, env)
+		w := plannedWrite{
+			fn: fn, artifact: art, existingID: state.FunctionID, recorded: state.Project,
+			upload: !known || state.SourceSHA256 != art.SourceSHA256,
+		}
+
+		if !known {
+			switch from := moved[name]; {
+			case len(from) == 1:
+				old, _ := lock.State(from[0], env)
+				w.existingID, w.recorded, w.movedFrom = old.FunctionID, old.Project, from[0]
+				delete(moved, name)
+			case len(from) > 1:
+				sort.Strings(from)
+				return nil, nil, fmt.Errorf(
+					"%s is not in %s, and %d functions named %q left their folders (%s), so deploy cannot tell which one moved to %s.\n"+
+						"  remove the entries that are gone from %s, or restore their folders",
+					fn.ID(), project.LockName, len(from), name, strings.Join(from, ", "), fn.Entrypoint, project.LockName)
+			}
+		}
+
+		if w.existingID == "" {
+			// Nothing in the lock, but a function of this name upstream that
+			// the lock does not track. The API has no unique constraint on
+			// name, so creating would silently make a second one while callers
+			// keep the id of the first.
+			if id, clash := untracked[name]; clash && !forceCreate {
+				return nil, nil, fmt.Errorf(
+					"%q already exists in %s but is not in %s, so deploying would create a duplicate.\n"+
+						"  adopt the existing one:  notte stack pull --env %s\n"+
+						"  or create a second:      --force-create   (existing id %s)",
+					name, env, project.LockName, env, id)
+			}
+		}
+
+		w.project = projectToSend(fn, w.recorded, w.existingID == "")
+		if !w.upload && w.project == nil {
+			unchanged = append(unchanged, fn.ID())
+			continue
+		}
+		writes = append(writes, w)
+	}
+	return writes, unchanged, nil
+}
+
+// projectToSend is the project a write sends, nil for none.
+//
+// In a project folder, the folder's project, unless the lock says the function
+// is already there. Outside any, nothing, unless deploy itself put the function
+// in a project it has now left: then "" takes it out again.
+func projectToSend(fn project.Function, recorded string, create bool) *string {
+	if fn.Project != nil {
+		if !create && recorded != "" && project.SameProject(recorded, fn.Project.Name) {
+			return nil
+		}
+		name := fn.Project.Name
+		return &name
+	}
+	if create || recorded == "" {
 		return nil
 	}
-	return fmt.Errorf("cannot deploy functions in a function project yet, so nothing was uploaded:\n    %s\n%s\n"+
-		"  Select only functions outside projects, by path when a project has the same name:\n"+
-		"    notte stack deploy %s/<name>",
-		strings.Join(inProjects, "\n    "), missingProjectAPI, functionsDir)
+	none := ""
+	return &none
+}
+
+// moveToProject sends w's project to an existing function, and records it in
+// the lock entry at w's path once it has landed.
+//
+// Unlike catalog metadata, a failure here fails the deploy: the function is in
+// the wrong project, and the lock still says where it was, so the next deploy
+// tries again.
+func moveToProject(ctx context.Context, client *api.NotteClient, w plannedWrite,
+	lock *project.Lock, env, root string,
+) error {
+	resp, err := client.Client().FunctionMetadataUpdateWithResponse(ctx, w.existingID,
+		&api.FunctionMetadataUpdateParams{}, api.FunctionMetadataUpdateJSONRequestBody{Project: w.project})
+	if err == nil {
+		err = HandleAPIResponse(resp.HTTPResponse, resp.Body)
+	}
+	if err != nil {
+		return fmt.Errorf("%s: move %s: %w", w.fn.ID(), w.projectNote(), err)
+	}
+	st, _ := lock.State(w.fn.Entrypoint, env)
+	st.Project = *w.project
+	lock.Record(w.fn.Entrypoint, env, st)
+	return lock.Save(root)
 }
 
 // deployName is the name a function carries upstream.
@@ -361,21 +518,6 @@ func configuredSecretNames(ctx context.Context, client *api.NotteClient) (map[st
 	return out, nil
 }
 
-// remoteFunctionsByName maps upstream names to ids, for the duplicate guard.
-func remoteFunctionsByName(ctx context.Context, client *api.NotteClient) (map[string]string, error) {
-	functions, err := listAllFunctions(ctx, client)
-	if err != nil {
-		return nil, err
-	}
-	out := map[string]string{}
-	for _, f := range functions {
-		if f.Name != nil {
-			out[*f.Name] = f.FunctionId
-		}
-	}
-	return out, nil
-}
-
 type uploadResult struct {
 	id              string
 	version         string
@@ -403,6 +545,11 @@ func uploadFunction(ctx context.Context, client *api.NotteClient, fc project.Fun
 		}
 		if fc.Shared {
 			if err := writer.WriteField("shared", "true"); err != nil {
+				return nil, err
+			}
+		}
+		if w.project != nil && *w.project != "" {
+			if err := writer.WriteField("project", *w.project); err != nil {
 				return nil, err
 			}
 		}

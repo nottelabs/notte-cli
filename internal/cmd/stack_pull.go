@@ -37,7 +37,12 @@ any whose source this tree does not have.
 
 Run this after cloning a stack, or when deploy reports that a function already
 exists upstream. Nothing is ever deleted: functions present remotely and absent
-locally are reported, not removed.`,
+locally are reported, not removed.
+
+The API does not say which function project a function is in. A remote
+function is adopted into a project folder only when that folder holds the one
+local function of its name, and the next deploy puts it in the folder's
+project. A name several project folders share is reported, not adopted.`,
 	Args: cobra.NoArgs,
 	RunE: runStackPull,
 }
@@ -77,18 +82,37 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	// Only functions outside projects can be matched by name: the listing
-	// says nothing about projects, and names repeat across them.
+	// A function outside projects is matched by name. The listing says
+	// nothing about projects and names repeat across them, so a function in a
+	// project is matched only when it is the one local function of that name.
 	localByName := map[string]project.Function{}
+	inProjects := map[string][]project.Function{}
 	for _, f := range local {
 		if f.Project == nil {
 			localByName[f.Name] = f
+		} else {
+			inProjects[f.Name] = append(inProjects[f.Name], f)
+		}
+	}
+	for name, fns := range inProjects {
+		if _, top := localByName[name]; !top && len(fns) == 1 {
+			localByName[name] = fns[0]
+		}
+	}
+	// Functions the lock already ties to a path in env, by id. A function
+	// deployed from a project folder is known here even though its name may
+	// match nothing above.
+	trackedAt := map[string]string{}
+	for _, entry := range lock.Functions {
+		if st, ok := entry.Envs[env]; ok {
+			trackedAt[st.FunctionID] = entry.Path
 		}
 	}
 
 	names := assignNames(remote)
 
 	var adopted, alreadyKnown, written []string
+	ambiguous := map[string][]string{}
 	for _, fn := range remote {
 		name := names[fn.FunctionId]
 		if name == "" {
@@ -96,6 +120,10 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 		}
 		if stackPullLimit > 0 && len(adopted) >= stackPullLimit {
 			break
+		}
+		if _, known := trackedAt[fn.FunctionId]; known {
+			alreadyKnown = append(alreadyKnown, name)
+			continue
 		}
 
 		// A function already deployed from this tree keeps its sources. The
@@ -106,10 +134,20 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 				alreadyKnown = append(alreadyKnown, name)
 				continue
 			}
+			// No project is recorded: the remote one may be in any project,
+			// or none, and deploy moves it into this folder's.
 			lock.Record(existing.Entrypoint, env, project.EnvState{
 				FunctionID: fn.FunctionId, Version: fn.LatestVersion,
 			})
-			adopted = append(adopted, name)
+			adopted = append(adopted, existing.ID())
+			continue
+		}
+		// Only in several projects: which one it belongs to is not knowable,
+		// and writing it as <name>.py would add a third namesake.
+		if fns := inProjects[name]; len(fns) > 1 {
+			for _, f := range fns {
+				ambiguous[name] = append(ambiguous[name], f.ID())
+			}
 			continue
 		}
 
@@ -141,12 +179,12 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 	// Local functions with no counterpart upstream are reported, never
 	// removed: absence from a listing is not an instruction to delete.
 	var notDeployed []string
-	remoteNames := map[string]bool{}
+	remoteIDs := map[string]bool{}
 	for _, fn := range remote {
-		remoteNames[names[fn.FunctionId]] = true
+		remoteIDs[fn.FunctionId] = true
 	}
 	for _, f := range local {
-		if f.Project != nil || !remoteNames[f.Name] {
+		if st, ok := lock.State(f.Entrypoint, env); !ok || !remoteIDs[st.FunctionID] {
 			notDeployed = append(notDeployed, f.ID())
 		}
 	}
@@ -174,12 +212,18 @@ func runStackPull(cmd *cobra.Command, args []string) error {
 	for _, name := range sortedNames(failures) {
 		PrintInfo("  unreadable   " + name + ": " + failures[name])
 	}
+	for _, name := range sortedNames(ambiguous) {
+		sort.Strings(ambiguous[name])
+		PrintInfo(fmt.Sprintf("  ambiguous    %s: in several projects here (%s), and the API does not say which one the remote %s is in; not adopted",
+			name, strings.Join(ambiguous[name], ", "), name))
+	}
 
 	return PrintResult(
 		fmt.Sprintf("\n%d adopted, %d already known, %d not deployed", len(adopted), len(alreadyKnown), len(notDeployed)),
 		map[string]any{
 			"env": env, "adopted": adopted, "already_known": alreadyKnown,
 			"not_deployed": notDeployed, "written": written, "unreadable": failures,
+			"ambiguous": ambiguous,
 		},
 	)
 }

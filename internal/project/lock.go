@@ -45,6 +45,14 @@ type EnvState struct {
 	// upstream?". Two hashes rather than one because bundling is lossy: the
 	// artifact cannot be turned back into the sources that produced it.
 	ArtifactSHA256 string `json:"artifact_sha256"`
+
+	// Project is the function project deploy last put the function in, from
+	// its folder's project.toml. Empty when deploy never set one, which is not
+	// the same as "in no project": a function adopted by pull, or deployed
+	// from outside any project folder, may be in a project the console chose,
+	// and deploy leaves that alone. Only a project deploy set is one it takes
+	// back when the function leaves its project folder.
+	Project string `json:"project,omitempty"`
 }
 
 // LoadLock reads notte.lock.json. A missing lock is an empty one, not an
@@ -143,6 +151,22 @@ func (l *Lock) Record(path, env string, state EnvState) {
 		state.Versions = prev.Versions
 	}
 	entry.Envs[env] = state
+}
+
+// Forget drops what env knows about path, and the entry once no environment
+// knows it. A function moved to another folder is recorded under its new path,
+// and its old one must stop claiming the same function id.
+func (l *Lock) Forget(path, env string) {
+	for i := range l.Functions {
+		if l.Functions[i].Path != path {
+			continue
+		}
+		delete(l.Functions[i].Envs, env)
+		if len(l.Functions[i].Envs) == 0 {
+			l.Functions = append(l.Functions[:i], l.Functions[i+1:]...)
+		}
+		return
+	}
 }
 
 // Prune drops entries whose path is no longer in the tree.

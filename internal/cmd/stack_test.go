@@ -755,27 +755,6 @@ func TestNewWritesACommentedSettingsFile(t *testing.T) {
 	}
 }
 
-// A function in a project cannot be put in its project through the API yet, so
-// deploy refuses it before uploading anything and names what is missing.
-func TestDeployRefusesFunctionsInProjects(t *testing.T) {
-	scrapers := &project.Project{Dir: "scrapers", ProjectConfig: project.ProjectConfig{Name: "Scrapers"}}
-	outside := project.Function{Name: "hello", Entrypoint: "hello/main.py", Dir: true}
-	inside := project.Function{Name: "report", Entrypoint: "scrapers/report/main.py", Dir: true, Project: scrapers}
-
-	if err := refuseProjectDeploys([]project.Function{outside}, "src/jobs"); err != nil {
-		t.Fatalf("functions outside projects deploy as before: %v", err)
-	}
-	err := refuseProjectDeploys([]project.Function{outside, inside}, "src/jobs")
-	if err == nil {
-		t.Fatal("a function in a project must not be deployed")
-	}
-	for _, want := range []string{"scrapers/report", `"Scrapers"`, "nothing was uploaded", "/functions/projects", "project_id", "notte stack deploy src/jobs/<name>"} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error should mention %q:\n%v", want, err)
-		}
-	}
-}
-
 // Diagnostics are attributed by directory, so a function in a project or a
 // grouping folder owns its own files rather than being reported as shared.
 func TestFunctionOwningFindsNestedFunctions(t *testing.T) {

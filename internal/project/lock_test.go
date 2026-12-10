@@ -172,3 +172,24 @@ func TestCorruptLockIsReportedNotIgnored(t *testing.T) {
 		t.Fatal("a corrupt lock must be an error, not silently an empty one")
 	}
 }
+
+// A moved function is recorded under its new path, and the old one forgotten
+// only for the environment it moved in.
+func TestForgetDropsOneEnvironment(t *testing.T) {
+	lock := &Lock{Version: LockVersion}
+	lock.Record("a/f/main.py", "prod", EnvState{FunctionID: "p", Project: "A"})
+	lock.Record("a/f/main.py", "staging", EnvState{FunctionID: "s"})
+
+	lock.Forget("a/f/main.py", "staging")
+	if _, ok := lock.State("a/f/main.py", "staging"); ok {
+		t.Fatal("staging should be forgotten")
+	}
+	if st, ok := lock.State("a/f/main.py", "prod"); !ok || st.Project != "A" {
+		t.Fatalf("prod must be kept with its project, got %+v %v", st, ok)
+	}
+	lock.Forget("a/f/main.py", "prod")
+	if len(lock.Functions) != 0 {
+		t.Fatalf("an entry no environment knows should be dropped, got %+v", lock.Functions)
+	}
+	lock.Forget("missing/main.py", "prod")
+}

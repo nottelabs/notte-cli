@@ -125,6 +125,17 @@ func TestProjectMarkerErrors(t *testing.T) {
 		{"too long", map[string]string{
 			"functions/a/project.toml": "name = \"" + strings.Repeat("x", 81) + "\"\n", "functions/a/f/main.py": fnBody,
 		}, "at most 80"},
+		// 41 emoji are 82 UTF-16 code units, which is how the API counts.
+		{"too long in UTF-16", map[string]string{
+			"functions/a/project.toml": "name = \"" + strings.Repeat("😀", 41) + "\"\n", "functions/a/f/main.py": fnBody,
+		}, "82 characters"},
+		{"only JavaScript whitespace", map[string]string{
+			"functions/a/project.toml": "name = \"\\uFEFF\\u3000 \"\n", "functions/a/f/main.py": fnBody,
+		}, "needs a name"},
+		{"same name after whitespace", map[string]string{
+			"functions/a/project.toml": "name = \"Price  scrapers\"\n", "functions/a/f/main.py": fnBody,
+			"functions/b/project.toml": "name = \"\\tprice scrapers \"\n", "functions/b/g/main.py": fnBody,
+		}, "ignoring case"},
 		{"nested", map[string]string{
 			"functions/a/project.toml":   "name = \"A\"\n",
 			"functions/a/b/project.toml": "name = \"B\"\n",
@@ -357,5 +368,76 @@ func TestTopLevelProjectPyKeepsItsSettingsFile(t *testing.T) {
 	fc, err := cfg.FunctionConfigFor(fns[0])
 	if err != nil || fc.Description != "settings" {
 		t.Fatalf("got %+v, %v", fc, err)
+	}
+}
+
+// A project name is normalized as the console and the API normalize it, so the
+// name deploy sends and the name check compares are the ones the API stores.
+func TestProjectNameIsNormalizedAsTheAPIDoes(t *testing.T) {
+	for _, tc := range []struct{ raw, want string }{
+		{"  Scrapers  ", "Scrapers"},
+		{"Price \t\n scrapers", "Price scrapers"},
+		{"\ufeffPrice\u00a0\u2003scrapers\u3000", "Price scrapers"},
+		// U+0085 is whitespace to Go, not to JavaScript.
+		{"a\u0085b", "a\u0085b"},
+	} {
+		if got := NormalizeProjectName(tc.raw); got != tc.want {
+			t.Errorf("NormalizeProjectName(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+	if !SameProject("Price scrapers", " price  SCRAPERS") || SameProject("Scrapers", "Scraper") {
+		t.Fatal("SameProject should compare normalized names ignoring case")
+	}
+
+	fns, err := Discover(loadCfg(t, map[string]string{
+		"functions/a/project.toml": "name = \"  Price   scrapers \"\n",
+		"functions/a/f/main.py":    fnBody,
+		"functions/b/project.toml": "name = \"" + strings.Repeat("😀", 40) + "\"\n",
+		"functions/b/g/main.py":    fnBody,
+	}))
+	if err != nil {
+		t.Fatalf("40 emoji are 80 UTF-16 code units, which the API accepts: %v", err)
+	}
+	if fns[0].Project.Name != "Price scrapers" {
+		t.Fatalf("project name should be normalized, got %q", fns[0].Project.Name)
+	}
+}
+
+// The folder decides a function's project, so a settings file that also sets
+// one is refused with the file to fix, never silently ignored or obeyed.
+func TestSettingsCannotSetAProject(t *testing.T) {
+	cfg := loadCfg(t, map[string]string{
+		"functions/a/project.toml":    "name = \"Scrapers\"\n",
+		"functions/a/f/main.py":       fnBody,
+		"functions/a/f/function.toml": "project = \"Other\"\n",
+		"functions/g.py":              fnBody,
+		"functions/g.toml":            "project = \"Other\"\n",
+	})
+	fns, err := Discover(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, fn := range fns {
+		_, err := cfg.FunctionConfigFor(fn)
+		if err == nil {
+			t.Fatalf("%s: a settings file setting project must be refused", fn.ID())
+		}
+		want := "functions/g.toml sets project"
+		if fn.Project != nil {
+			want = "functions/a/f/function.toml sets project"
+		}
+		for _, w := range []string{want, "the folder it is in", ProjectMarker} {
+			if !strings.Contains(err.Error(), w) {
+				t.Errorf("%s: error should mention %q: %v", fn.ID(), w, err)
+			}
+		}
+	}
+
+	dir := write(t, map[string]string{
+		"notte.toml":     "[project]\nname = \"demo\"\n\n[functions.g]\nproject = \"Other\"\n",
+		"functions/g.py": fnBody,
+	})
+	if _, err := Load(dir); err == nil || !strings.Contains(err.Error(), "[functions.g] sets project") {
+		t.Fatalf("a central block setting project must be refused by name, got %v", err)
 	}
 }

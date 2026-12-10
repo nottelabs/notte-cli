@@ -6,6 +6,7 @@
 - Test with real inputs: data the real system produced (a browser's files, an API response, a user's config), not data our own code or a library we use wrote. A self-made fixture can miss formats the real system produces. Commit a fixture next to the script that generated it, with test data only, never data from a real account.
 - A test for a bug must reproduce it: run it against the code before the fix and check that it fails with the reported error.
 - Return the underlying error, not only a hint such as "retry". The hint must not hide the cause.
+- Function projects: the API creates a project the first time a function names it, has no route to delete one, and returns no function's project. Tests use fixed project names so runs do not pile up projects, and check the `project` the CLI sent through a recording proxy (`stack_projects_test.go`).
 - Before saying a feature works for users, run the command once the way a user would, on a real setup (for example a browser profile in daily use, not a fresh one). Report results without secret values.
 
 ## Tests

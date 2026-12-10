@@ -1,8 +1,10 @@
 package project
 
 import (
+	"errors"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 
@@ -51,6 +53,10 @@ func (c *Config) FunctionConfigFor(fn Function) (FunctionConfig, error) {
 
 	path := c.sidecarPath(fn)
 	sidecar, hasSidecar, err := loadSidecar[FunctionConfig](path)
+	var unknown unknownKeysError
+	if errors.As(err, &unknown) && unknown.has(ProjectKey) {
+		return FunctionConfig{}, fmt.Errorf("%s sets %s, but %s", c.relative(path), ProjectKey, c.projectFromFolder(fn))
+	}
 	if err != nil {
 		return FunctionConfig{}, err
 	}
@@ -131,7 +137,7 @@ func loadSidecar[T any](path string) (T, bool, error) {
 		for _, k := range undecoded {
 			keys = append(keys, k.String())
 		}
-		return out, false, fmt.Errorf("%s: unknown key(s): %s", filepath.Base(path), strings.Join(keys, ", "))
+		return out, false, unknownKeysError{file: filepath.Base(path), keys: keys}
 	}
 	// A file that sets no key configures nothing, so it does not count as
 	// configuration. `notte stack new` writes one with every key commented out,
@@ -140,4 +146,38 @@ func loadSidecar[T any](path string) (T, bool, error) {
 		return out, false, nil
 	}
 	return out, true, nil
+}
+
+// ProjectKey is the key a function's settings may not set: the folder decides
+// a function's project.
+const ProjectKey = "project"
+
+// projectFromFolder says where fn's project comes from, for an error about a
+// settings file that tries to set it.
+func (c *Config) projectFromFolder(fn Function) string {
+	if fn.Project != nil {
+		return fmt.Sprintf("a function's project is the folder it is in: this one deploys into %q from %s. Remove the key.",
+			fn.Project.Name, path.Join(c.Project.FunctionsDir, fn.Project.Dir, ProjectMarker))
+	}
+	return fmt.Sprintf("a function's project is the folder it is in. Remove the key, and move the function into a folder with a %s (name = \"...\") to put it in a project.",
+		ProjectMarker)
+}
+
+// unknownKeysError is a settings file with keys no field takes.
+type unknownKeysError struct {
+	file string
+	keys []string
+}
+
+func (e unknownKeysError) Error() string {
+	return fmt.Sprintf("%s: unknown key(s): %s", e.file, strings.Join(e.keys, ", "))
+}
+
+func (e unknownKeysError) has(key string) bool {
+	for _, k := range e.keys {
+		if k == key {
+			return true
+		}
+	}
+	return false
 }

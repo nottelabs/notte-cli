@@ -91,6 +91,7 @@ type stackLock struct {
 		Envs map[string]struct {
 			FunctionID string `json:"function_id"`
 			Version    string `json:"version"`
+			Project    string `json:"project"`
 		} `json:"envs"`
 	} `json:"functions"`
 }

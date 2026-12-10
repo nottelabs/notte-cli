@@ -52,8 +52,12 @@ scrapers/report`. A folder without `project.toml` is only a grouping folder.
 Import shared code from a project with one more `..`:
 `from ..._shared.http import fetch`.
 
-`notte stack deploy` cannot put a function in its project yet, and refuses to
-deploy functions in projects rather than deploy them in the wrong place.
+`notte stack deploy` puts each function in its folder's project, creating the
+project in the workspace when it has none, and moves a function whose folder
+changed. The folder is the only place a function's project is set: `project`
+in a function's settings file is an error. A function outside every project
+folder is deployed without a project, and one already in a project stays there
+unless deploy put it there.
 
 ## The contract
 

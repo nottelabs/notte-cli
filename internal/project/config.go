@@ -239,6 +239,13 @@ func Load(dir string) (*Config, error) {
 	if undecoded := md.Undecoded(); len(undecoded) > 0 {
 		keys := make([]string, 0, len(undecoded))
 		for _, k := range undecoded {
+			// [functions.<name>] project = ... is not a typo but a setting
+			// that belongs to the folder, so it gets its own reason.
+			if len(k) == 3 && k[0] == "functions" && k[2] == ProjectKey {
+				return nil, fmt.Errorf("%s: [functions.%s] sets %s, but a function's project is the folder it is in. "+
+					"Remove the key, and move the function into a folder with a %s (name = \"...\") to put it in a project",
+					ConfigName, k[1], ProjectKey, ProjectMarker)
+			}
 			keys = append(keys, k.String())
 		}
 		return nil, fmt.Errorf("%s: unknown key(s): %s", ConfigName, strings.Join(keys, ", "))

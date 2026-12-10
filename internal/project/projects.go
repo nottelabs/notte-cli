@@ -6,6 +6,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"unicode/utf16"
 )
 
 // ProjectMarker makes a folder under functions/ a Notte function project: the
@@ -18,8 +19,9 @@ const ProjectMarker = "project.toml"
 
 // ProjectConfig is project.toml.
 type ProjectConfig struct {
-	// Name is the project's name in the workspace. The API matches it ignoring
-	// case, and requires 1 to 80 characters.
+	// Name is the project's name in the workspace. The API normalizes it as
+	// NormalizeProjectName does, matches it ignoring case, and creates the
+	// project when the workspace has none of that name.
 	Name        string `toml:"name"`
 	Description string `toml:"description"`
 }
@@ -42,13 +44,49 @@ func loadProject(root, rel string) (*Project, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", rel, err)
 	}
-	name := strings.TrimSpace(cfg.Name)
+	name := NormalizeProjectName(cfg.Name)
 	if !has || name == "" {
 		return nil, fmt.Errorf("%s needs a name: name = %q", shown, path.Base(rel))
 	}
-	if len([]rune(name)) > 80 {
-		return nil, fmt.Errorf("%s: name is %d characters; a project name has at most 80", shown, len([]rune(name)))
+	if n := projectNameLength(name); n > MaxProjectNameLength {
+		return nil, fmt.Errorf("%s: name is %d characters as the API counts them (UTF-16 code units); a project name has at most %d",
+			shown, n, MaxProjectNameLength)
 	}
 	cfg.Name = name
 	return &Project{Dir: rel, ProjectConfig: cfg}, nil
+}
+
+// MaxProjectNameLength is the API's limit on a project name, in UTF-16 code
+// units as JavaScript counts a string's length.
+const MaxProjectNameLength = 80
+
+// NormalizeProjectName is the console's normalizeProjectName, which the API
+// applies to the project field too: trimmed, and every run of whitespace one
+// space, with JavaScript's whitespace (U+FEFF counts, U+0085 does not). The
+// same rule here means a name check accepts is one the API accepts, and two
+// folders the API would read as one project are caught before an upload.
+func NormalizeProjectName(raw string) string {
+	return strings.Join(strings.FieldsFunc(raw, isJSSpace), " ")
+}
+
+// SameProject reports whether two project names name one project: the API
+// matches normalized names ignoring case.
+func SameProject(a, b string) bool {
+	return strings.EqualFold(NormalizeProjectName(a), NormalizeProjectName(b))
+}
+
+// projectNameLength is the name's length as JavaScript counts it.
+func projectNameLength(name string) int {
+	return len(utf16.Encode([]rune(name)))
+}
+
+// isJSSpace is what JavaScript's trim() removes and \s matches: ECMAScript's
+// WhiteSpace and LineTerminator. Unlike unicode.IsSpace it holds U+FEFF and
+// not U+0085.
+func isJSSpace(r rune) bool {
+	switch r {
+	case '\t', '\n', '\v', '\f', '\r', ' ', '\u00a0', '\u1680', '\u2028', '\u2029', '\u202f', '\u205f', '\u3000', '\ufeff':
+		return true
+	}
+	return r >= '\u2000' && r <= '\u200a'
 }

@@ -30,7 +30,10 @@ type statusRow struct {
 	// when it is in one.
 	Name string `json:"name"`
 	// Project is the name in the function's project.toml, empty outside one.
-	Project string   `json:"project,omitempty"`
+	Project string `json:"project,omitempty"`
+	// Move is the project change the next deploy makes, from the project the
+	// lock says deploy last set: into project "B", or out of project "A".
+	Move    string   `json:"move,omitempty"`
 	State   string   `json:"state"`
 	Sources []string `json:"sources"`
 	Version string   `json:"version,omitempty"`
@@ -82,11 +85,18 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 		}
 
 		state, known := lock.State(fn.Entrypoint, env)
+		if known {
+			if move := projectToSend(fn, state.Project, false); move != nil {
+				row.Move = plannedWrite{project: move, recorded: state.Project}.projectNote()
+			}
+		}
 		switch {
 		case !known:
 			row.State = "not deployed"
 		case state.SourceSHA256 != res.SourceSHA256:
 			row.State, row.Version = "drifted", state.Version
+		case row.Move != "":
+			row.State, row.Version = "project changed", state.Version
 		default:
 			row.State, row.Version = "up to date", state.Version
 		}
@@ -125,11 +135,16 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 			line = fmt.Sprintf("  ✗ %-24s drifted from %s", r.Name, r.Version)
 		case "not deployed":
 			line = fmt.Sprintf("  + %-24s not deployed to %s", r.Name, env)
+		case "project changed":
+			line = fmt.Sprintf("  → %-24s %s, moves %s on the next deploy", r.Name, r.Version, r.Move)
 		default:
 			line = fmt.Sprintf("  ! %-24s %s", r.Name, r.Problem)
 		}
-		if r.Project != "" {
+		if r.Project != "" && r.Move == "" {
 			line += fmt.Sprintf(" (project %q)", r.Project)
+		}
+		if r.State == "drifted" && r.Move != "" {
+			line += ", and moves " + r.Move
 		}
 		PrintInfo(line)
 	}
