@@ -91,6 +91,7 @@ func (c *Config) ConnectorConfigFor(conn Connector) (ConnectorConfig, error) {
 			conn.Name, conn.Name, ConfigName, c.relative(path))
 	}
 	if hasSidecar {
+		sidecar.Source = c.relative(path)
 		return sidecar, nil
 	}
 	return central, nil

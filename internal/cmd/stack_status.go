@@ -15,8 +15,8 @@ import (
 var stackStatusCmd = &cobra.Command{
 	Use:   "status",
 	Short: "Show what has changed since the last deploy",
-	Long: `Compare each function against what the lockfile says was last deployed,
-and report which functions a shared module edit would affect.
+	Long: `Compare each function and connector against what the lockfile says was
+last deployed, and report which of them a shared module edit would affect.
 
 Offline: it bundles locally and compares hashes, and does not call the API.`,
 	Args: cobra.NoArgs,
@@ -26,6 +26,12 @@ Offline: it bundles locally and compares hashes, and does not call the API.`,
 func init() { stackCmd.AddCommand(stackStatusCmd) }
 
 type statusRow struct {
+	// Kind is "connector" for a connector, empty for a function.
+	Kind string `json:"kind,omitempty"`
+	// Slug is a connector's catalog slug.
+	Slug string `json:"slug,omitempty"`
+	// Revision is the connector revision the lock says env holds.
+	Revision int `json:"revision,omitempty"`
 	// Name is the function's ID: its name, prefixed with its project's folder
 	// when it is in one.
 	Name string `json:"name"`
@@ -56,7 +62,7 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	functions, err := project.Discover(cfg)
+	functions, connectors, err := project.DiscoverAll(cfg)
 	if err != nil {
 		return err
 	}
@@ -103,6 +109,37 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 		rows = append(rows, row)
 	}
 
+	// A connector is compared on its bundle without the revision, which is
+	// what deploy records: the revision is only chosen at deploy time.
+	checks, err := bundleConnectors(cfg, connectors)
+	if err != nil {
+		return err
+	}
+	connRows := make([]statusRow, 0, len(checks))
+	slugs := map[string]bool{}
+	for _, k := range checks {
+		row := statusRow{Kind: "connector", Name: k.conn.Name, Slug: k.result.Slug, Sources: k.result.Sources}
+		slugs[k.result.Slug] = true
+		for _, src := range k.result.Sources {
+			usedBy[src] = append(usedBy[src], k.conn.Name+" (connector)")
+		}
+		state, known := lock.ConnectorState(k.result.Slug, env)
+		if known {
+			row.Revision = state.Revision
+		}
+		switch {
+		case k.result.ContentSHA256 == "":
+			row.State, row.Problem = "broken", strings.Join(k.result.Problems, "; ")
+		case !known:
+			row.State = "not deployed"
+		case state.ContentSHA256 != k.result.ContentSHA256:
+			row.State = "drifted"
+		default:
+			row.State = "up to date"
+		}
+		connRows = append(connRows, row)
+	}
+
 	// Anything in the lock with no file is a rename or a deletion. Reported,
 	// never acted on: absence is not an instruction.
 	var orphaned []string
@@ -115,13 +152,18 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 			orphaned = append(orphaned, entry.Path)
 		}
 	}
+	for _, entry := range lock.Connectors {
+		if _, deployed := entry.Envs[env]; deployed && !slugs[entry.Slug] {
+			orphaned = append(orphaned, entry.Slug+" (connector)")
+		}
+	}
 	sort.Strings(orphaned)
 
 	shared := sharedSources(usedBy)
 
 	if IsJSONOutput() {
 		return GetFormatter().Print(map[string]any{
-			"env": env, "functions": rows, "orphaned": orphaned, "shared": shared,
+			"env": env, "functions": rows, "connectors": connRows, "orphaned": orphaned, "shared": shared,
 		})
 	}
 
@@ -148,13 +190,33 @@ func runStackStatus(cmd *cobra.Command, args []string) error {
 		}
 		PrintInfo(line)
 	}
+	for _, r := range connRows {
+		label := r.Name + " (connector)"
+		if r.Slug != r.Name {
+			label = fmt.Sprintf("%s (connector %s)", r.Name, r.Slug)
+		}
+		switch r.State {
+		case "up to date":
+			PrintInfo(fmt.Sprintf("  ✓ %-24s revision %d", label, r.Revision))
+		case "drifted":
+			PrintInfo(fmt.Sprintf("  ✗ %-24s drifted from revision %d", label, r.Revision))
+		case "not deployed":
+			PrintInfo(fmt.Sprintf("  + %-24s not deployed to %s", label, env))
+		default:
+			PrintInfo(fmt.Sprintf("  ! %-24s %s", label, r.Problem))
+		}
+	}
 	for _, path := range orphaned {
 		PrintInfo(fmt.Sprintf("  ? %-24s in the lockfile but not on disk (renamed or removed)", path))
 	}
 	if len(shared) > 0 {
 		PrintInfo("\nshared modules:")
 		for _, s := range shared {
-			PrintInfo(fmt.Sprintf("  %-30s → %d function(s): %s", s.Path, len(s.Functions), strings.Join(s.Functions, ", ")))
+			noun := "function(s)"
+			if len(connectors) > 0 {
+				noun = "unit(s)"
+			}
+			PrintInfo(fmt.Sprintf("  %-30s → %d %s: %s", s.Path, len(s.Functions), noun, strings.Join(s.Functions, ", ")))
 		}
 	}
 	return nil

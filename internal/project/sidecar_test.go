@@ -129,6 +129,12 @@ func TestConnectorSidecar(t *testing.T) {
 domain = "bsky.app"
 category = "Social"
 color = "#0085ff"
+
+[login]
+name = "Bluesky managed login"
+
+[verifier]
+name = "Bluesky login verifier"
 `,
 	})
 	_, conns, err := DiscoverAll(cfg)

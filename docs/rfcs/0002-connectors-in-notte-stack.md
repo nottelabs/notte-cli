@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| **Status** | Draft — design only, nothing implemented |
+| **Status** | Check, status and deploy implemented; see "Implementation notes" at the end |
 | **Date** | 2026-08-30 |
 | **Depends on** | [RFC 0001](0001-notte-project-scaffolding-and-deploy.md) |
 
@@ -224,3 +224,37 @@ Worth deciding early, because it changes whether `[connectors.*]` describes a *c
 ## What I would not do
 
 **Do not model connections.** A connection is one workspace's instance of a connector: real credentials, a browser profile, a vault, and a status that only the runtime can know. Creating one runs a real browser login and spends money. RFC 0001 already puts it on the imperative side, and nothing here changes that.
+
+---
+
+## Implementation notes
+
+Where the implementation departs from the design above, and why.
+
+- **Settings live in `connector.toml` beside the code**, as functions' do in
+  `function.toml`. A `[connectors.<dir>]` block in `notte.toml` still works;
+  both at once is an error.
+- **The slug is the directory name only when it is a valid catalog slug.**
+  The catalog takes `^[a-z0-9]+(?:-[a-z0-9]+)*$`, so `opentable-restaurants`
+  cannot be a package name, and a directory has to be one for
+  `from .._shared.contract import` to resolve. Such a connector sets
+  `slug = "opentable-restaurants"`. The slug is never derived by rewriting
+  `_` to `-`: a renamed folder would then silently become a new catalog entry.
+- **Revisions are derived, with one adoption key.** Deploy previews the
+  bundle, reads the installed revision P from the preview, and imports P+1
+  when the contents differ. The revision this checkout knows is the larger of
+  its lock entry and `revision` in `connector.toml`; an environment holding a
+  newer revision with other contents is refused, which keeps the property
+  hand-bumped revisions gave (an older checkout could not overwrite a newer
+  deployment). `revision` exists only for adoption: a migrated connector
+  carries its manifest's number, so its first deploy updates rather than
+  refuses.
+- **Connectors are checked against the SDK 1.10 runner**
+  (`/functions/health?sdk_generation=v110`), because the API records every
+  connector for that generation. Its upload policy lives only in the runner,
+  so locally a role is checked for imports and the managed-auth contract, and
+  the API applies the rest on `stack deploy --dry-run`.
+- **No connector can be deleted.** The API has no route for it; the closest
+  is unlinking a template's functions, which leaves the row in the catalog.
+- **`notte stack deploy` gained one flag, `--dry-run`.** It previews every
+  connector import, shows the field-level diff, and writes nothing.
