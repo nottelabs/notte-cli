@@ -72,12 +72,14 @@ func runStackSync(cmd *cobra.Command, args []string) error {
 	// environment, and --force has to rebuild that one too: it is what a
 	// connector check that cannot resolve an installed package tells people
 	// to run.
+	// A layout error does not stop sync: it builds the editor's environment
+	// while the stack is being repaired, and check reports the error.
 	_, connectors, err := project.DiscoverAll(cfg)
 	if err != nil {
-		return err
+		PrintInfo(fmt.Sprintf("connector environment not synced: %v", err))
 	}
 	connectorVenv := ""
-	if len(connectors) > 0 {
+	if err == nil && len(connectors) > 0 {
 		if _, connectorVenv, err = connectorRuntime(cmd, cfg, dest, tc, imports, stackSyncForce); err != nil {
 			return err
 		}

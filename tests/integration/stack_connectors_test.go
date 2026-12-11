@@ -351,30 +351,7 @@ func TestStackSyncForceRebuildsTheConnectorEnvironment(t *testing.T) {
 	bin := buildNotte(t)
 	requireSuccess(t, runStack(t, bin, filepath.Dir(dir), time.Minute, "stack", "init", dir, "--name", "sync-it"))
 
-	unit := filepath.Join(dir, "functions", "sync_it")
-	if err := os.MkdirAll(unit, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	writeFile(t, filepath.Join(dir, "functions", "_shared", "contract.py"), testContract)
-	writeFile(t, filepath.Join(unit, "__init__.py"), "")
-	writeFile(t, filepath.Join(unit, "login.py"), fmt.Sprintf(testLogin, "sync", "sync"))
-	writeFile(t, filepath.Join(unit, "verifier.py"), fmt.Sprintf(testVerifier, "sync"))
-	writeFile(t, filepath.Join(unit, "connector.toml"), `slug = "sync-it"
-name = "notte-cli sync test"
-domain = "example.com"
-category = "Testing"
-color = "#123456"
-description = "Test data. Never deployed."
-proxy_country = "us"
-
-[login]
-name = "sync test login"
-description = "Test data."
-
-[verifier]
-name = "sync test verifier"
-description = "Test data."
-`)
+	writeLocalConnector(t, dir, "sync_it")
 
 	var synced struct {
 		ConnectorVenv string `json:"connector_venv"`
@@ -400,5 +377,72 @@ description = "Test data."
 	}
 	if _, err := os.Stat(filepath.Join(venv, "pyvenv.cfg")); err != nil {
 		t.Fatalf("sync --force left no connector environment: %v", err)
+	}
+}
+
+// writeLocalConnector adds a connector that is only ever checked or synced,
+// never deployed, to a stack made by `notte stack init`. Test data only.
+func writeLocalConnector(t *testing.T, dir, name string) string {
+	t.Helper()
+	unit := filepath.Join(dir, "functions", name)
+	if err := os.MkdirAll(unit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "functions", "_shared", "contract.py"), testContract)
+	writeFile(t, filepath.Join(unit, "__init__.py"), "")
+	writeFile(t, filepath.Join(unit, "login.py"), fmt.Sprintf(testLogin, name, name))
+	writeFile(t, filepath.Join(unit, "verifier.py"), fmt.Sprintf(testVerifier, name))
+	writeFile(t, filepath.Join(unit, "connector.toml"), fmt.Sprintf(`slug = %q
+name = "notte-cli local test"
+domain = "example.com"
+category = "Testing"
+color = "#123456"
+description = "Test data. Never deployed."
+proxy_country = "us"
+
+[login]
+name = "local test login"
+description = "Test data."
+
+[verifier]
+name = "local test verifier"
+description = "Test data."
+`, strings.ReplaceAll(name, "_", "-")))
+	return unit
+}
+
+// Checking only a connector in a stack that also has functions: a broken
+// shared helper nothing imports yet is still checked, and a run() that takes
+// session_id as anything but a string is refused, which the API would accept.
+// Check only reads the runtimes' reports, so any account's key will do.
+func TestStackCheckOfAConnectorInAMixedStack(t *testing.T) {
+	if _, err := exec.LookPath("uv"); err != nil {
+		t.Fatal("notte stack needs uv on PATH: https://docs.astral.sh/uv/")
+	}
+	dir := filepath.Join(t.TempDir(), "stack")
+	bin := buildNotte(t)
+	requireSuccess(t, runStack(t, bin, filepath.Dir(dir), time.Minute, "stack", "init", dir, "--name", "check-it"))
+	unit := writeLocalConnector(t, dir, "check_it")
+	login := filepath.Join(unit, "login.py")
+	good, err := os.ReadFile(login)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireSuccess(t, runStack(t, bin, dir, 10*time.Minute, "stack", "check", "check_it"))
+
+	helper := filepath.Join(dir, "functions", "_shared", "unused_helper.py")
+	writeFile(t, helper, "def broken() -> int:\n    return \"not an int\"\n")
+	result := runStack(t, bin, dir, 5*time.Minute, "stack", "check", "check_it")
+	if result.ExitCode == 0 || !strings.Contains(result.Stdout+result.Stderr, "unused_helper.py") {
+		t.Fatalf("a broken shared helper should fail the check:\nstdout: %s\nstderr: %s", result.Stdout, result.Stderr)
+	}
+	if err := os.Remove(helper); err != nil {
+		t.Fatal(err)
+	}
+
+	writeFile(t, login, strings.Replace(string(good), "session_id: str)", "session_id: int)", 1))
+	result = runStack(t, bin, dir, 5*time.Minute, "stack", "check", "check_it")
+	if result.ExitCode == 0 || !strings.Contains(result.Stdout+result.Stderr, "annotates session_id as int") {
+		t.Fatalf("run(session_id: int) should fail the check:\nstdout: %s\nstderr: %s", result.Stdout, result.Stderr)
 	}
 }

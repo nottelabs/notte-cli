@@ -119,25 +119,7 @@ func TestSyncForceRebuildsTheConnectorEnvironment(t *testing.T) {
 	if _, err := pyenv.FindToolchain(); err != nil {
 		t.Skip("uv not installed")
 	}
-	report, err := os.ReadFile(filepath.Join("..", "pyenv", "testdata", "health_ok.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/functions/health" {
-			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
-			http.NotFound(w, r)
-			return
-		}
-		var h map[string]any
-		if err := json.Unmarshal(report, &h); err != nil {
-			t.Error(err)
-		}
-		h["sdk_generation"] = r.URL.Query().Get("sdk_generation")
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(h)
-	}))
-	t.Cleanup(server.Close)
+	server := healthServer(t)
 
 	env := testutil.SetupTestEnv(t)
 	env.SetEnv("NOTTE_API_KEY", "sk-test")
@@ -233,4 +215,76 @@ func TestConnectorOnlyCheckInAMixedStackChecksSharedCode(t *testing.T) {
 	if len(dirs) != 0 || len(exclude) != 0 {
 		t.Fatalf("the functions' pass already ran, got %v %v", dirs, exclude)
 	}
+}
+
+// sync builds the editor's environment while a stack is being repaired, so a
+// layout error stops only the connector environment, and says why.
+func TestSyncSurvivesALayoutError(t *testing.T) {
+	if _, err := pyenv.FindToolchain(); err != nil {
+		t.Skip("uv not installed")
+	}
+	server := healthServer(t)
+	env := testutil.SetupTestEnv(t)
+	env.SetEnv("NOTTE_API_KEY", "sk-test")
+	env.SetEnv("NOTTE_API_URL", server.URL)
+	origFormat, origForce := outputFormat, stackSyncForce
+	t.Cleanup(func() { outputFormat, stackEnv, stackSyncForce = origFormat, "", origForce })
+	outputFormat, stackEnv, stackSyncForce = "text", "", false
+
+	dir := initInto(t)
+	unit := filepath.Join(dir, "functions", "half")
+	if err := os.MkdirAll(unit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// login.py without verifier.py is an unfinished connector.
+	if err := os.WriteFile(filepath.Join(unit, "login.py"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var synced []string
+	origSync := syncEnvironment
+	t.Cleanup(func() { syncEnvironment = origSync })
+	syncEnvironment = func(_ context.Context, _ *pyenv.Toolchain, req pyenv.SyncRequest) (*pyenv.SyncResult, error) {
+		synced = append(synced, filepath.Base(req.VenvDir))
+		return &pyenv.SyncResult{VenvDir: req.VenvDir, Python: req.Health.PythonVersion}, nil
+	}
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	var runErr error
+	stdout, stderr := testutil.CaptureOutput(func() { runErr = runStackSync(cmd, nil) })
+	if runErr != nil {
+		t.Fatalf("a layout error should not fail sync: %v", runErr)
+	}
+	if strings.Join(synced, ",") != "venv" {
+		t.Fatalf("synced %v, want the functions' environment only", synced)
+	}
+	if !strings.Contains(stdout+stderr, "connector environment not synced: half") {
+		t.Fatalf("the skipped environment should be explained:\n%s%s", stdout, stderr)
+	}
+}
+
+// healthServer answers /functions/health for any SDK generation with the
+// recorded staging report.
+func healthServer(t *testing.T) *httptest.Server {
+	t.Helper()
+	report, err := os.ReadFile(filepath.Join("..", "pyenv", "testdata", "health_ok.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/functions/health" {
+			t.Errorf("unexpected request: %s %s", r.Method, r.URL.Path)
+			http.NotFound(w, r)
+			return
+		}
+		var h map[string]any
+		if err := json.Unmarshal(report, &h); err != nil {
+			t.Error(err)
+		}
+		h["sdk_generation"] = r.URL.Query().Get("sdk_generation")
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(h)
+	}))
+	t.Cleanup(server.Close)
+	return server
 }
