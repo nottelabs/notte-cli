@@ -155,6 +155,19 @@ func checkConnectors(cmd *cobra.Command, prep *prepared, checks []*connCheck, im
 	for _, k := range checks {
 		dirs = append(dirs, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), k.conn.Dir))
 	}
+	// With no function selected, the functions' pass did not run, and a shared
+	// module no role imports is in no artifact. Its directory is checked here.
+	if len(prep.selected) == 0 {
+		entries, err := os.ReadDir(cfg.FunctionsPath())
+		if err != nil {
+			return nil, err
+		}
+		for _, e := range entries {
+			if e.IsDir() && strings.HasPrefix(e.Name(), "_") && e.Name() != "__pycache__" {
+				dirs = append(dirs, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), e.Name()))
+			}
+		}
+	}
 	srcRes, err := pyenv.TypeCheck(cmd.Context(), tc, cfg.Root, venv, dirs)
 	if err != nil {
 		return nil, err

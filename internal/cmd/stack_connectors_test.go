@@ -49,6 +49,18 @@ func TestAdoptUnchangedRecordsTheRemoteRevision(t *testing.T) {
 	if _, ok := lock.ConnectorState("zillow", "prod"); ok {
 		t.Fatal("a connector about to be written is recorded when it lands, not before")
 	}
+	if st.BundleSHA256 != "" {
+		t.Fatal("nothing was imported, so no imported bundle digest is known")
+	}
+
+	// One this checkout imported at the same revision keeps its digest.
+	lock.RecordConnector("bluesky", "prod", project.ConnectorState{Revision: 24, ContentSHA256: "old", BundleSHA256: "imported"})
+	if err := adoptUnchanged(conns, lock, "prod", root); err != nil {
+		t.Fatal(err)
+	}
+	if st, _ := lock.ConnectorState("bluesky", "prod"); st.BundleSHA256 != "imported" || st.ContentSHA256 != "c" {
+		t.Fatalf("bluesky = %+v", st)
+	}
 	loaded, err := project.LoadLock(root)
 	if err != nil {
 		t.Fatal(err)

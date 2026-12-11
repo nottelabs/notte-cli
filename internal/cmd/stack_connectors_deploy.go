@@ -223,10 +223,16 @@ func adoptUnchanged(conns []*connPlan, lock *project.Lock, env, root string) err
 		if cp.plan.Writes() {
 			continue
 		}
-		next := project.ConnectorState{
-			Revision: cp.plan.Bundle.Revision, ContentSHA256: cp.plan.ContentSHA256, BundleSHA256: cp.plan.BundleSHA256,
+		// Nothing was imported, so there is no imported bundle to record. The
+		// digest of one this checkout imported at the same revision stays;
+		// otherwise it is unknown and left empty, never the local bundle's,
+		// which may carry role copy the environment does not have.
+		next := project.ConnectorState{Revision: cp.plan.Bundle.Revision, ContentSHA256: cp.plan.ContentSHA256}
+		prev, ok := lock.ConnectorState(cp.slug, env)
+		if ok && prev.Revision == next.Revision {
+			next.BundleSHA256 = prev.BundleSHA256
 		}
-		if prev, ok := lock.ConnectorState(cp.slug, env); ok && prev == next {
+		if ok && prev == next {
 			continue
 		}
 		lock.RecordConnector(cp.slug, env, next)
