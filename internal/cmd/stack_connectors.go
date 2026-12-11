@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
@@ -155,18 +156,20 @@ func checkConnectors(cmd *cobra.Command, prep *prepared, checks []*connCheck, im
 	for _, k := range checks {
 		dirs = append(dirs, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), k.conn.Dir))
 	}
-	// With no function selected, the functions' pass did not run, and a shared
-	// module no role imports is in no artifact. Its directory is checked here.
-	if len(prep.selected) == 0 {
-		entries, err := os.ReadDir(cfg.FunctionsPath())
+	// In a stack with no functions, shared code only ever runs inside a
+	// connector, and a shared module no role imports is in no artifact, so
+	// the shared directories are checked here, at any depth. A stack that has
+	// functions leaves them to the functions' runtime.
+	allFunctions, allConnectors, err := project.DiscoverAll(cfg)
+	if err != nil {
+		return nil, err
+	}
+	if len(allFunctions) == 0 {
+		shared, err := sharedDirs(cfg, allConnectors)
 		if err != nil {
 			return nil, err
 		}
-		for _, e := range entries {
-			if e.IsDir() && strings.HasPrefix(e.Name(), "_") && e.Name() != "__pycache__" {
-				dirs = append(dirs, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), e.Name()))
-			}
-		}
+		dirs = append(dirs, shared...)
 	}
 	srcRes, err := pyenv.TypeCheck(cmd.Context(), tc, cfg.Root, venv, dirs)
 	if err != nil {
@@ -320,4 +323,37 @@ func reportCheckedConnector(r checked) {
 	for _, p := range r.Problems {
 		PrintInfo("         " + p)
 	}
+}
+
+// sharedDirs lists the underscore directories under the functions directory,
+// at any depth, that are not inside a connector, whose own pass covers them.
+func sharedDirs(cfg *project.Config, connectors []project.Connector) ([]string, error) {
+	root := cfg.FunctionsPath()
+	inConnector := map[string]bool{}
+	for _, c := range connectors {
+		inConnector[c.Dir] = true
+	}
+	var out []string
+	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() || p == root {
+			return nil
+		}
+		rel, err := filepath.Rel(root, p)
+		if err != nil {
+			return err
+		}
+		rel = filepath.ToSlash(rel)
+		switch name := d.Name(); {
+		case inConnector[rel], name == "__pycache__", strings.HasPrefix(name, "."):
+			return fs.SkipDir
+		case strings.HasPrefix(name, "_"):
+			out = append(out, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), rel))
+			return fs.SkipDir
+		}
+		return nil
+	})
+	return out, err
 }

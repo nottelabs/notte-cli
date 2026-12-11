@@ -1,6 +1,8 @@
 package cmd
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -76,5 +78,28 @@ func TestDisplayKeepsTheTOMLSpelling(t *testing.T) {
 	}
 	if got := display(nil); got != "null" {
 		t.Fatalf("got %s", got)
+	}
+}
+
+// Shared code is found at any depth, a grouping folder's included, but not
+// inside a connector, whose own pass already checks it.
+func TestSharedDirsFindsSharedCodeAtAnyDepth(t *testing.T) {
+	root := t.TempDir()
+	for _, d := range []string{
+		"functions/_shared", "functions/auth/_shared/inner", "functions/auth/bluesky/_private",
+		"functions/__pycache__", "functions/auth/__pycache__",
+	} {
+		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cfg := &project.Config{Root: root, Project: project.ProjectSection{FunctionsDir: "functions"}}
+	got, err := sharedDirs(cfg, []project.Connector{{Name: "bluesky", Dir: "auth/bluesky"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"functions/_shared", "functions/auth/_shared"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
