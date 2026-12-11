@@ -338,3 +338,67 @@ description = "Test data. Never reports a session as signed in."
 		t.Fatalf("a second deploy should change nothing: %s", again.Stdout)
 	}
 }
+
+// A connector check that cannot resolve an installed package tells people to
+// run `notte stack sync --force`. That has to rebuild the connector
+// environment (.notte/venv-v110), not only the functions' one. Sync only reads
+// the runtimes' reports, so any account's key will do.
+func TestStackSyncForceRebuildsTheConnectorEnvironment(t *testing.T) {
+	if _, err := exec.LookPath("uv"); err != nil {
+		t.Fatal("notte stack needs uv on PATH: https://docs.astral.sh/uv/")
+	}
+	dir := filepath.Join(t.TempDir(), "stack")
+	bin := buildNotte(t)
+	requireSuccess(t, runStack(t, bin, filepath.Dir(dir), time.Minute, "stack", "init", dir, "--name", "sync-it"))
+
+	unit := filepath.Join(dir, "functions", "sync_it")
+	if err := os.MkdirAll(unit, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "functions", "_shared", "contract.py"), testContract)
+	writeFile(t, filepath.Join(unit, "__init__.py"), "")
+	writeFile(t, filepath.Join(unit, "login.py"), fmt.Sprintf(testLogin, "sync", "sync"))
+	writeFile(t, filepath.Join(unit, "verifier.py"), fmt.Sprintf(testVerifier, "sync"))
+	writeFile(t, filepath.Join(unit, "connector.toml"), `slug = "sync-it"
+name = "notte-cli sync test"
+domain = "example.com"
+category = "Testing"
+color = "#123456"
+description = "Test data. Never deployed."
+proxy_country = "us"
+
+[login]
+name = "sync test login"
+description = "Test data."
+
+[verifier]
+name = "sync test verifier"
+description = "Test data."
+`)
+
+	var synced struct {
+		ConnectorVenv string `json:"connector_venv"`
+	}
+	result := runStack(t, bin, dir, 5*time.Minute, "stack", "sync")
+	requireSuccess(t, result)
+	decodeStack(t, result, &synced)
+	if filepath.Base(synced.ConnectorVenv) != "venv-v110" {
+		t.Fatalf("sync should build the connector environment too: %s", result.Stdout)
+	}
+	venv := filepath.Join(dir, ".notte", "venv-v110")
+	marker := filepath.Join(venv, "left-by-a-broken-build")
+	writeFile(t, marker, "")
+
+	requireSuccess(t, runStack(t, bin, dir, 5*time.Minute, "stack", "sync"))
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatal("a plain sync should reuse a connector environment whose stamp matches")
+	}
+
+	requireSuccess(t, runStack(t, bin, dir, 5*time.Minute, "stack", "sync", "--force"))
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("sync --force left the connector environment as it was (stat: %v)", err)
+	}
+	if _, err := os.Stat(filepath.Join(venv, "pyvenv.cfg")); err != nil {
+		t.Fatalf("sync --force left no connector environment: %v", err)
+	}
+}

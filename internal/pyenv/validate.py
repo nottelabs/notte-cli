@@ -159,6 +159,15 @@ def check_annotations(tree, role):
     return problems
 
 
+def _is_str(node):
+    """Whether an annotation is `str`, written plainly or as a forward reference."""
+    if isinstance(node, ast.Name):
+        return node.id == "str"
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value.strip() == "str"
+    return False
+
+
 def check_contract(tree, role):
     """Local mirror of the server-side managed auth function contract check."""
     problems = []
@@ -170,6 +179,13 @@ def check_contract(tree, role):
         names = [arg.arg for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs)]
         if names != ["session_id"] or args.vararg or args.kwarg:
             problems.append(f"{role} must define run(session_id: str), found run({', '.join(names)})")
+        else:
+            # The API checks only the name, but the caller always passes the
+            # session ID as a string, so another type fails only when it runs.
+            annotation = (*args.posonlyargs, *args.args, *args.kwonlyargs)[0].annotation
+            if not _is_str(annotation):
+                found = ast.unparse(annotation) if annotation is not None else "nothing"
+                problems.append(f"{role} must define run(session_id: str); it annotates session_id as {found}")
 
     for node in tree.body:
         if (

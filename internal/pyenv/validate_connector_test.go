@@ -73,6 +73,15 @@ func TestConnectorRoleContractViolations(t *testing.T) {
 			strings.Replace(goodLogin, "session_id: str)", "session_id: str, x: int = 1)", 1), "login",
 			"must define run(session_id: str)",
 		},
+		// The API checks only the name; the caller always passes a string.
+		"int session_id": {
+			strings.Replace(goodLogin, "session_id: str)", "session_id: int)", 1), "login",
+			"annotates session_id as int",
+		},
+		"unannotated session_id": {
+			strings.Replace(goodLogin, "session_id: str)", "session_id)", 1), "login",
+			"annotates session_id as nothing",
+		},
 		"wrong return":      {goodLogin, "verifier", "-> VerifierResult"},
 		"no annotation":     {strings.Replace(goodLogin, " -> LoginResult", "", 1), "login", "found no return annotation"},
 		"module-level call": {goodLogin + "\nrun('x')\n", "login", "calls run() at module level"},

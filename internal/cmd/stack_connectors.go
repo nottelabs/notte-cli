@@ -103,10 +103,16 @@ func connectorBundle(c project.Connector, cc project.ConnectorConfig, roles map[
 // managed_auth/service.py), whatever runtime the stack's functions use.
 const ConnectorSDKGeneration = "v110"
 
+// syncEnvironment builds a local environment; tests replace it.
+var syncEnvironment = pyenv.Sync
+
 // connectorRuntime fetches the connector runtime's report and builds the
-// environment that mirrors it, beside the functions' own.
-func connectorRuntime(cmd *cobra.Command, prep *prepared, tc *pyenv.Toolchain, imports []string) (*pyenv.Health, string, error) {
-	client := prep.target.client
+// environment that mirrors it, beside the functions' own. force rebuilds it
+// even when its stamp matches.
+func connectorRuntime(cmd *cobra.Command, cfg *project.Config, target *stackTarget, tc *pyenv.Toolchain,
+	imports []string, force bool,
+) (*pyenv.Health, string, error) {
+	client := target.client
 	ctx, cancel := GetContextWithTimeout(cmd.Context())
 	defer cancel()
 	health, err := pyenv.FetchHealthFor(ctx, client.HTTPClient(), client.BaseURL(), client.APIKey(), ConnectorSDKGeneration)
@@ -119,8 +125,8 @@ func connectorRuntime(cmd *cobra.Command, prep *prepared, tc *pyenv.Toolchain, i
 				"  this is normal between an API deploy and a runner rebuild; try again shortly",
 			ConnectorSDKGeneration, health.Status, health.Error)
 	}
-	venv := prep.cfg.StatePath("venv-" + ConnectorSDKGeneration)
-	sync, err := pyenv.Sync(cmd.Context(), tc, pyenv.SyncRequest{VenvDir: venv, Health: health, Imports: imports})
+	venv := cfg.StatePath("venv-" + ConnectorSDKGeneration)
+	sync, err := syncEnvironment(cmd.Context(), tc, pyenv.SyncRequest{VenvDir: venv, Health: health, Imports: imports, Force: force})
 	if err != nil {
 		return nil, "", err
 	}
@@ -145,7 +151,7 @@ func checkConnectors(cmd *cobra.Command, prep *prepared, checks []*connCheck, im
 	if len(checks) == 0 {
 		return nil, nil
 	}
-	health, venv, err := connectorRuntime(cmd, prep, tc, imports)
+	health, venv, err := connectorRuntime(cmd, cfg, prep.target, tc, imports, false)
 	if err != nil {
 		return nil, err
 	}
@@ -156,22 +162,12 @@ func checkConnectors(cmd *cobra.Command, prep *prepared, checks []*connCheck, im
 	for _, k := range checks {
 		dirs = append(dirs, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), k.conn.Dir))
 	}
-	// In a stack with no functions, shared code only ever runs inside a
-	// connector, and a shared module no role imports is in no artifact, so
-	// the shared directories are checked here, at any depth. A stack that has
-	// functions leaves them to the functions' runtime.
-	allFunctions, allConnectors, err := project.DiscoverAll(cfg)
+	shared, functionShared, err := connectorSharedTargets(cfg, prep.selected)
 	if err != nil {
 		return nil, err
 	}
-	if len(allFunctions) == 0 {
-		shared, err := sharedDirs(cfg, allConnectors)
-		if err != nil {
-			return nil, err
-		}
-		dirs = append(dirs, shared...)
-	}
-	srcRes, err := pyenv.TypeCheck(cmd.Context(), tc, cfg.Root, venv, dirs)
+	dirs = append(dirs, shared...)
+	srcRes, err := pyenv.TypeCheckExcluding(cmd.Context(), tc, cfg.Root, venv, dirs, functionShared)
 	if err != nil {
 		return nil, err
 	}
@@ -323,6 +319,59 @@ func reportCheckedConnector(r checked) {
 	for _, p := range r.Problems {
 		PrintInfo("         " + p)
 	}
+}
+
+// connectorSharedTargets is the shared code the connector pass type-checks
+// against the connector runtime: the shared directories, minus the files
+// functions bundle, which are excluded as gitignore-style patterns.
+//
+// A shared module no role imports is in no artifact, so it is only checked
+// if a source pass looks at it. When functions are selected, the functions'
+// pass covers every shared directory and this returns nothing. When none
+// are, nothing else would look at shared code, so this pass takes all of it
+// except what functions bundle, which belongs to the functions' runtime and
+// would be checked against the wrong SDK here.
+func connectorSharedTargets(cfg *project.Config, selected []project.Function) ([]string, []string, error) {
+	if len(selected) > 0 {
+		return nil, nil, nil
+	}
+	allFunctions, allConnectors, err := project.DiscoverAll(cfg)
+	if err != nil {
+		return nil, nil, err
+	}
+	dirs, err := sharedDirs(cfg, allConnectors)
+	if err != nil || len(dirs) == 0 {
+		return nil, nil, err
+	}
+	functionsDir := filepath.ToSlash(cfg.Project.FunctionsDir)
+	inShared := func(p string) bool {
+		for _, d := range dirs {
+			if strings.HasPrefix(p, d+"/") {
+				return true
+			}
+		}
+		return false
+	}
+	fsys := os.DirFS(cfg.FunctionsPath())
+	seen := map[string]bool{}
+	var exclude []string
+	for _, fn := range allFunctions {
+		// A function that does not bundle has unknown imports; its own check
+		// reports that once it is selected.
+		res, err := bundle.Bundle(fsys, fn.Entrypoint, bundle.Options{})
+		if err != nil {
+			continue
+		}
+		for _, src := range res.Sources {
+			p := path.Join(functionsDir, src)
+			if inShared(p) && !seen[p] {
+				seen[p] = true
+				exclude = append(exclude, p)
+			}
+		}
+	}
+	sort.Strings(exclude)
+	return dirs, exclude, nil
 }
 
 // sharedDirs lists the underscore directories under the functions directory,

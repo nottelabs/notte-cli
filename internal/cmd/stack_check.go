@@ -379,7 +379,9 @@ func functionOwning(file string, functions []project.Function, functionsDir stri
 //
 // It names --force specifically. A plain sync would reuse the environment,
 // because the stamp records what it was built from and still matches — so the
-// obvious advice is the advice that does nothing.
+// obvious advice is the advice that does nothing. --force rebuilds the
+// connector environment as well as the functions', so the advice holds for
+// either.
 func environmentBrokenError(venv string, broken []string) error {
 	return fmt.Errorf(
 		"the environment in %s cannot resolve %s, which the runtime reports as installed.\n"+
