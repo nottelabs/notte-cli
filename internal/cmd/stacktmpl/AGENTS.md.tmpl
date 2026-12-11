@@ -93,7 +93,9 @@ functions/
   `allowed_domains`, `supports_totp`, `supports_email_2fa`,
   `supports_sms_2fa`, `proxy_country` (default `"us"`), `requires_headful` and
   `use_static_ip` are optional; `[login]` and `[verifier]` each need a `name`.
-  An unknown key is an error.
+  An unknown key is an error. A role's `name` and `description` reach the
+  catalog with the next change to that role's code: the API writes them only
+  with a new version of the role.
 - The catalog slug is the directory name. A slug with dashes cannot be a
   package name, so such a connector sets `slug = "opentable-restaurants"`.
 - Never write `revision` by hand. Deploy picks the next one and records it in

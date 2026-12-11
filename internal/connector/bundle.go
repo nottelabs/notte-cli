@@ -75,12 +75,18 @@ func (b Bundle) SHA256() (string, error) {
 	return CanonicalSHA256(b.payload())
 }
 
-// ContentSHA256 is the same digest with the revision left out, which is what
-// tells two bundles apart before a revision has been chosen for either.
+// ContentSHA256 is what an import can change: the template and each role's
+// source. It leaves out the revision, which is chosen at deploy time, and each
+// role's name and description, which the API only writes with a new version
+// of that role's code. A copy-only edit is therefore not reported as deployed
+// when the environment still shows the old copy.
 func (b Bundle) ContentSHA256() (string, error) {
-	p := b.payload()
-	delete(p, "revision")
-	return CanonicalSHA256(p)
+	return CanonicalSHA256(map[string]any{
+		"schema_version":    SchemaVersion,
+		"template":          b.Template,
+		"login_function":    map[string]any{"sha256": SourceSHA256(b.Login.Source)},
+		"verifier_function": map[string]any{"sha256": SourceSHA256(b.Verifier.Source)},
+	})
 }
 
 // Body is the request body: the payload with its digest.

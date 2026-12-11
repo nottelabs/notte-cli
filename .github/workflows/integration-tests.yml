@@ -100,11 +100,6 @@ jobs:
         env:
           NOTTE_API_KEY: ${{ secrets.NOTTE_API_KEY }}
           NOTTE_API_URL: https://us-staging.notte.cc
-          # Only the Managed Auth Connectors organization can import a
-          # connector, so the connector deploy test needs that organization's
-          # staging key. The same organization secret the monorepo's
-          # managed-auth deploys use.
-          NOTTE_CATALOG_API_KEY: ${{ secrets.MANAGED_AUTH_CATALOG_API_KEY_STAGING }}
         run: |
           if [ -z "$NOTTE_API_KEY" ]; then
             echo "::error::NOTTE_API_KEY secret is not configured. Please add it in Settings > Secrets and variables > Actions"

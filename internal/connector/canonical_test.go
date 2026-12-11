@@ -123,7 +123,8 @@ func TestBodyCarriesTheDigestsTheAPIRecomputes(t *testing.T) {
 }
 
 // The content digest ignores the revision, so status can compare before a
-// revision is chosen; the bundle digest does not.
+// revision is chosen, and role copy, which the API only writes with new code;
+// the bundle digest covers both.
 func TestContentDigestIgnoresTheRevision(t *testing.T) {
 	a, b := testBundle(), testBundle()
 	b.Revision = 9
@@ -138,8 +139,17 @@ func TestContentDigestIgnoresTheRevision(t *testing.T) {
 		t.Fatal("the revision must change the bundle digest")
 	}
 	b.Verifier.Description = "changed"
-	if cb2, _ := b.ContentSHA256(); cb2 == ca {
-		t.Fatal("a role's description is content")
+	if cb2, _ := b.ContentSHA256(); cb2 != ca {
+		t.Fatal("role copy alone is never written by an import, so it is not content")
+	}
+	b.Verifier.Source += "# edit\n"
+	if cb3, _ := b.ContentSHA256(); cb3 == ca {
+		t.Fatal("a role's source is content")
+	}
+	b = testBundle()
+	b.Template["name"] = "Renamed"
+	if cb4, _ := b.ContentSHA256(); cb4 == ca {
+		t.Fatal("the template is content")
 	}
 }
 

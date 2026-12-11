@@ -172,11 +172,6 @@ func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Fu
 	if err != nil {
 		return nil, err
 	}
-	health, tc, err := stackRuntime(cmd, dest)
-	if err != nil {
-		return nil, err
-	}
-
 	// Imports come from the sources rather than the artifacts: a function that
 	// failed to bundle above still needs its dependencies present, or every
 	// later diagnostic is a spurious unresolved-import.
@@ -184,49 +179,61 @@ func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Fu
 	if err != nil {
 		return nil, err
 	}
-	venv := cfg.StatePath("venv")
-	sync, err := pyenv.Sync(cmd.Context(), tc, pyenv.SyncRequest{
-		VenvDir: venv, Health: health, Imports: imports,
-	})
-	if err != nil {
-		return nil, err
-	}
-	reportEnvironment(sync)
-
 	buildDir := cfg.StatePath("build", dest.Env)
 	if err := os.MkdirAll(buildDir, 0o755); err != nil {
 		return nil, err
 	}
 
-	// The sources are checked as well as the artifacts, and not only for
-	// tidiness: a module under _shared/ that no function imports appears in no
-	// artifact, so checking artifacts alone would never look at it. Source
-	// diagnostics also land on the real file directly, with no map in between.
-	// Connectors run on another SDK than functions, so their directories are
-	// checked against their own runtime below, never against this one.
-	_, allConnectors, err := project.DiscoverAll(cfg)
-	if err != nil {
-		return nil, err
-	}
-	var connectorDirs []string
-	for _, c := range allConnectors {
-		connectorDirs = append(connectorDirs, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), c.Dir)+"/")
-	}
-	srcRes, err := pyenv.TypeCheckExcluding(cmd.Context(), tc, cfg.Root, venv, []string{cfg.Project.FunctionsDir}, connectorDirs)
-	if err != nil {
-		return nil, err
-	}
-	if broken := srcRes.Misconfigured(health); len(broken) > 0 {
-		return nil, environmentBrokenError(venv, broken)
-	}
+	// The functions' runtime is only asked when there are functions to check.
+	// A stack of connectors runs entirely on the connector runtime, and must
+	// not fail because the other runner is down; its shared code is checked
+	// inside each role's artifact, against the runtime that runs it.
+	var health *pyenv.Health
+	var tc *pyenv.Toolchain
+	venv := cfg.StatePath("venv")
 	sourceProblems := map[string][]string{}
-	for _, d := range srcRes.Diagnostics {
-		owner := functionOwning(d.Path, selected, cfg.Project.FunctionsDir)
-		if owner == "" {
-			owner = connectorOwning(d.Path, connectors, cfg.Project.FunctionsDir)
+	if len(selected) == 0 && len(connectors) > 0 {
+		if tc, err = pyenv.FindToolchain(); err != nil {
+			return nil, err
 		}
-		sourceProblems[owner] = append(sourceProblems[owner],
-			fmt.Sprintf("%s:%d: %s [%s]", d.Path, d.Line, d.Message, d.Rule))
+	} else {
+		if health, tc, err = stackRuntime(cmd, dest); err != nil {
+			return nil, err
+		}
+		sync, err := pyenv.Sync(cmd.Context(), tc, pyenv.SyncRequest{
+			VenvDir: venv, Health: health, Imports: imports,
+		})
+		if err != nil {
+			return nil, err
+		}
+		reportEnvironment(sync)
+
+		// The sources are checked as well as the artifacts, and not only for
+		// tidiness: a module under _shared/ that no function imports appears in no
+		// artifact, so checking artifacts alone would never look at it. Source
+		// diagnostics also land on the real file directly, with no map in between.
+		// Connectors run on another SDK than functions, so their directories are
+		// checked against their own runtime, never against this one.
+		_, allConnectors, err := project.DiscoverAll(cfg)
+		if err != nil {
+			return nil, err
+		}
+		var connectorDirs []string
+		for _, c := range allConnectors {
+			connectorDirs = append(connectorDirs, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), c.Dir)+"/")
+		}
+		srcRes, err := pyenv.TypeCheckExcluding(cmd.Context(), tc, cfg.Root, venv, []string{cfg.Project.FunctionsDir}, connectorDirs)
+		if err != nil {
+			return nil, err
+		}
+		if broken := srcRes.Misconfigured(health); len(broken) > 0 {
+			return nil, environmentBrokenError(venv, broken)
+		}
+		for _, d := range srcRes.Diagnostics {
+			owner := functionOwning(d.Path, selected, cfg.Project.FunctionsDir)
+			sourceProblems[owner] = append(sourceProblems[owner],
+				fmt.Sprintf("%s:%d: %s [%s]", d.Path, d.Line, d.Message, d.Rule))
+		}
 	}
 
 	byName := map[string]project.Function{}

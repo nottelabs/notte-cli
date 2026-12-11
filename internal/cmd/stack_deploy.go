@@ -205,7 +205,11 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	deployed, refused, err := applyFunctionWrites(ctx, client, prep, lock, env, writes)
+	// A fresh deadline: the one above was spent on planning, connector
+	// previews and the confirmation prompt.
+	applyCtx, applyCancel := GetContextWithTimeout(cmd.Context())
+	defer applyCancel()
+	deployed, refused, err := applyFunctionWrites(applyCtx, client, prep, lock, env, writes)
 	if err != nil {
 		return err
 	}
