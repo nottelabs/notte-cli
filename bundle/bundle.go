@@ -100,6 +100,10 @@ type module struct {
 	places  []placement // one per stmts entry
 	imports []Import
 	deps    []string // resolved paths of relative imports, in source order
+	// shadowsDir is true when a directory without __init__.py sits beside
+	// this module under the same name. Python imports the module, not the
+	// directory, which is worth saying when a name is missing from it.
+	shadowsDir bool
 }
 
 // Bundle flattens the package reachable from entrypoint into one file.
@@ -113,7 +117,11 @@ func Bundle(fsys fs.FS, entrypoint string, opts Options) (*Result, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := checkCollisions(order, mods); err != nil {
+	bound, err := checkCollisions(order, mods)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkImportedNames(order, mods, bound); err != nil {
 		return nil, err
 	}
 	return emit(order, mods, opts)
@@ -169,10 +177,11 @@ func load(fsys fs.FS, p string) (*module, error) {
 	}
 	src := string(raw)
 	m := &module{
-		path:  p,
-		src:   src,
-		lines: strings.Split(src, "\n"),
-		stmts: Scan(src),
+		path:       p,
+		src:        src,
+		lines:      strings.Split(src, "\n"),
+		stmts:      Scan(src),
+		shadowsDir: dirExists(fsys, strings.TrimSuffix(p, ".py")),
 	}
 	m.places = place(m.stmts)
 
@@ -211,6 +220,12 @@ func load(fsys fs.FS, p string) (*module, error) {
 			if len(im.Names) != 1 || im.Names[0].Name != "annotations" {
 				return nil, errAt(p, s.StartLine, "only 'from __future__ import annotations' is allowed", "")
 			}
+			if im.Names[0].Alias != "" {
+				// The bundle keeps one plain future import at its top, so the
+				// alias would be dropped and its name left unbound.
+				return nil, errAt(p, s.StartLine, "an alias on a __future__ import cannot be kept by the bundle",
+					"drop the alias: from __future__ import annotations")
+			}
 		case ImportRelative:
 			if im.Star {
 				return nil, errAt(p, s.StartLine, "star imports cannot be flattened",
@@ -223,6 +238,15 @@ func load(fsys fs.FS, p string) (*module, error) {
 			dep, err := resolve(p, im)
 			if err != nil {
 				return nil, err
+			}
+			// Python's finder tries a regular package before a module of
+			// the same name, so with pkg/__init__.py present `.pkg` is the
+			// package even when pkg.py exists. A directory without
+			// __init__.py is a namespace package, which loses to pkg.py.
+			if dir := strings.TrimSuffix(dep, ".py"); fileExists(fsys, dir+"/__init__.py") {
+				return nil, errAt(p, s.StartLine, "cannot inline a package",
+					fmt.Sprintf("%s/__init__.py makes %s a package, which Python imports instead of %s; import the module directly, e.g. from .%s.<module> import <name>",
+						dir, dir, dep, path.Base(dir)))
 			}
 			m.deps = append(m.deps, dep)
 		}
@@ -253,6 +277,12 @@ func sharesLine(stmts []Stmt, target Stmt) bool {
 func dirExists(fsys fs.FS, dir string) bool {
 	info, err := fs.Stat(fsys, dir)
 	return err == nil && info.IsDir()
+}
+
+// fileExists reports whether a regular file is at p.
+func fileExists(fsys fs.FS, p string) bool {
+	info, err := fs.Stat(fsys, p)
+	return err == nil && !info.IsDir()
 }
 
 func firstName(im Import) string {
@@ -301,12 +331,18 @@ func resolve(from string, im Import) (string, error) {
 //
 // With more than one module, an absolute star import is refused: it binds
 // names that cannot be known without importing the module.
-func checkCollisions(order []string, mods map[string]*module) error {
+//
+// It returns, per module, the names its module scope binds when it runs, for
+// checkImportedNames. Those include unaliased relative imports, which are not
+// collisions but do bind the name in the module that makes them.
+func checkCollisions(order []string, mods map[string]*module) (map[string]map[string]bool, error) {
 	seen := map[string]owner{}
 	flagTouched := touchesTypeChecking(order, mods)
+	bound := map[string]map[string]bool{}
 
 	for _, p := range order {
 		m := mods[p]
+		bound[p] = map[string]bool{}
 		// What this module bound so far, in source order. Hoisting moves a
 		// column-zero import above everything else, so an import rebinding a
 		// name bound earlier in the same module would run first and lose.
@@ -314,6 +350,10 @@ func checkCollisions(order []string, mods map[string]*module) error {
 		// Guards (see placement.guard) whose condition is typing's own
 		// TYPE_CHECKING, so their suite never runs.
 		inert := map[int]bool{}
+		// Guards whose condition names typing's TYPE_CHECKING, whether or not
+		// some code might set it. Their bindings do not count as bound for
+		// checkImportedNames: refusing an import is the safe side there.
+		typingGuard := map[int]bool{}
 		for i, s := range m.stmts {
 			pl := m.places[i]
 			h, isHeader := splitHeader(s.Text)
@@ -323,16 +363,17 @@ func checkCollisions(order []string, mods map[string]*module) error {
 					// Patterns bind names (`case VALUE:` assigns VALUE) in
 					// forms this package does not read, so a collision could
 					// go unseen.
-					return errAt(p, s.StartLine, "a module-level match statement cannot be checked for name collisions",
+					return nil, errAt(p, s.StartLine, "a module-level match statement cannot be checked for name collisions",
 						"move it into a function")
 				}
 				if im, ok := starImport(s, h, isHeader); ok && len(order) > 1 {
-					return errAt(p, s.StartLine,
+					return nil, errAt(p, s.StartLine,
 						fmt.Sprintf("'from %s import *' binds names that cannot be checked for collisions with the other bundled modules", im.Module),
 						fmt.Sprintf("import the names explicitly: from %s import <name>, ...", im.Module))
 				}
 				if pl.opensGuard {
-					inert[i+1] = !flagTouched && isTypingFlag(typeCheckingFlag(h), local)
+					typingGuard[i+1] = isTypingFlag(typeCheckingFlag(h), local)
+					inert[i+1] = !flagTouched && typingGuard[i+1]
 				}
 				bindings = moduleBindings(s, h, isHeader)
 			}
@@ -351,9 +392,23 @@ func checkCollisions(order []string, mods map[string]*module) error {
 			// (typing.get_type_hints, pydantic) would find another module's
 			// definition under the name.
 			neverRuns := inert[pl.guard] || (pl.opensGuard && inert[i+1])
+			if typedOut := typingGuard[pl.guard] || (pl.opensGuard && typingGuard[i+1]); !typedOut {
+				for _, b := range bindings {
+					bound[p][b.name] = true
+				}
+				// Relative imports are only ever at module level: load refuses
+				// one in a block. A __future__ import does not count: it is
+				// hoisted to the top of the bundle, where another module's
+				// definition of the name would win (checkImportedNames).
+				if im, ok := ParseImport(s); ok && im.Kind == ImportRelative && pl.module {
+					for _, n := range im.Bindings() {
+						bound[p][n] = true
+					}
+				}
+			}
 			for _, b := range bindings {
 				if before, ok := local[b.name]; ok && hoisted && (b.ident == "" || before.ident != b.ident) {
-					return errAt(p, s.StartLine,
+					return nil, errAt(p, s.StartLine,
 						fmt.Sprintf("this import rebinds %q, which line %d already bound; imports are moved to the top of the bundle, so it would run first and line %d would win",
 							b.name, before.line, before.line),
 						"import it under another name, or move it above line "+fmt.Sprint(before.line))
@@ -373,12 +428,12 @@ func checkCollisions(order []string, mods map[string]*module) error {
 				prev, dup := seen[b.name]
 				if dup && prev.path != p && (b.ident == "" || b.ident != prev.ident) {
 					if b.ident != "" && prev.ident != "" {
-						return errAt(p, s.StartLine,
+						return nil, errAt(p, s.StartLine,
 							fmt.Sprintf("%s:%d binds %q to %s and %s:%d binds it to %s",
 								prev.path, prev.line, b.name, prev.ident, p, s.StartLine, b.ident),
 							"import the same thing in both or rename one of them")
 					}
-					return errAt(p, s.StartLine,
+					return nil, errAt(p, s.StartLine,
 						fmt.Sprintf("%s:%d and %s:%d both define %q", prev.path, prev.line, p, s.StartLine, b.name),
 						"rename one of them")
 				}
@@ -396,7 +451,69 @@ func checkCollisions(order []string, mods map[string]*module) error {
 			}
 		}
 	}
+	return bound, nil
+}
+
+// checkImportedNames requires every name a relative import asks for to be
+// bound at the target module's scope. Python raises ImportError at the import
+// when it is not; flattened, the import is gone and the name is a NameError
+// wherever it is first used, or silently another module's if one defines it.
+//
+// bound over-approximates, as checkCollisions does: a name bound in any
+// module-level block, or declared global in a function, counts whether or not
+// that code runs. Names the bundler cannot see at all are never assumed
+// present. Targets come before their importers in order, so a target with an
+// absolute star import or a module-level match has already been refused by
+// checkCollisions; anything else that binds unseen (globals()[...], a module
+// __getattr__) leaves the name missing here, and the import is refused.
+func checkImportedNames(order []string, mods map[string]*module, bound map[string]map[string]bool) error {
+	for _, p := range order {
+		m := mods[p]
+		deps := m.deps
+		for _, im := range m.imports {
+			if im.Kind != ImportRelative {
+				continue
+			}
+			// load appends one dep per relative import, in the same order.
+			dep := deps[0]
+			deps = deps[1:]
+			for _, n := range im.Names {
+				if bound[dep][n.Name] {
+					continue
+				}
+				if isFutureName(mods[dep], n.Name) {
+					return errAt(p, im.Stmt.StartLine,
+						fmt.Sprintf("%q in %s is a __future__ feature, not a value the module defines", n.Name, dep),
+						"write 'from __future__ import annotations' in this file instead")
+				}
+				hint := fmt.Sprintf("define %s at the top level of %s, or import it from the module that does", n.Name, dep)
+				if mods[dep].shadowsDir {
+					dir := strings.TrimSuffix(dep, ".py")
+					hint = fmt.Sprintf("Python imports %s, not the %s directory beside it, which has no __init__.py; rename one of them",
+						dep, dir)
+				}
+				return errAt(p, im.Stmt.StartLine, fmt.Sprintf("%q is not defined at the top level of %s", n.Name, dep), hint)
+			}
+		}
+	}
 	return nil
+}
+
+// isFutureName reports whether name is bound in m by its
+// `from __future__ import annotations`: a compiler feature the bundle hoists to
+// its top, not a value of the module.
+func isFutureName(m *module, name string) bool {
+	for _, im := range m.imports {
+		if im.Kind != ImportFuture {
+			continue
+		}
+		for _, n := range im.Bindings() {
+			if n == name {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // starImport is the absolute `from x import *` a module-scope statement
