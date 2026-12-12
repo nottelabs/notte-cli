@@ -58,6 +58,9 @@ type Health struct {
 	// Null when the report is partial: a validator for "no answer" is worse
 	// than none.
 	RuntimeDigest string `json:"runtime_digest"`
+	// SDKGeneration is the notte SDK line the reporting runner executes:
+	// v19 for notte 1.9, v110 for notte 1.10.
+	SDKGeneration string `json:"sdk_generation"`
 }
 
 // Package is one importable non-stdlib name.
@@ -177,7 +180,20 @@ func (p Package) Requirement() string {
 // caller that branches on the HTTP code learns nothing. Only transport and
 // decoding failures surface as errors here.
 func FetchHealth(ctx context.Context, client *http.Client, baseURL, apiKey string) (*Health, error) {
+	return FetchHealthFor(ctx, client, baseURL, apiKey, "")
+}
+
+// FetchHealthFor fetches the report of the runner for one SDK generation,
+// the API's default when generation is empty.
+//
+// A runner answering for another generation is an error rather than a
+// report: code validated against the wrong runtime passes or fails for
+// reasons that have nothing to do with where it will run.
+func FetchHealthFor(ctx context.Context, client *http.Client, baseURL, apiKey, generation string) (*Health, error) {
 	url := strings.TrimSuffix(baseURL, "/") + "/functions/health"
+	if generation != "" {
+		url += "?sdk_generation=" + generation
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, err
@@ -207,6 +223,10 @@ func FetchHealth(ctx context.Context, client *http.Client, baseURL, apiKey strin
 	var h Health
 	if err := json.Unmarshal(body, &h); err != nil {
 		return nil, fmt.Errorf("GET /functions/health: %w", err)
+	}
+	if generation != "" && h.SDKGeneration != generation {
+		return nil, fmt.Errorf("GET /functions/health?sdk_generation=%s answered for SDK generation %q; "+
+			"this API cannot describe the %s runtime", generation, h.SDKGeneration, generation)
 	}
 	return &h, nil
 }

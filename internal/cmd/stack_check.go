@@ -17,9 +17,14 @@ import (
 
 var stackCheckCmd = &cobra.Command{
 	Use:   "check [target]",
-	Short: "Build and validate every function, writing nothing remote",
+	Short: "Build and validate every function and connector, writing nothing remote",
 	Long: `Bundle each function, then check the result against the runtime's own
 rules: its import allowlist, the script contract, and a type check.
+
+A managed-auth connector (a directory with login.py and verifier.py) is
+checked the same way, role by role, plus the connector contract: run(session_id:
+str) returning LoginResult or VerifierResult. Its connector.toml is checked
+against the catalog's limits.
 
 Writes nothing to the API, so it is safe as a CI gate. Target may be a name, a
 glob, a path, or "all".`,
@@ -29,11 +34,17 @@ glob, a path, or "all".`,
 
 func init() { stackCmd.AddCommand(stackCheckCmd) }
 
-// checked is one function's outcome.
+// checked is one function's or connector's outcome.
 type checked struct {
-	Name           string   `json:"name"`
-	Entrypoint     string   `json:"entrypoint"`
-	Sources        []string `json:"sources"`
+	// Kind is "connector" for a connector, empty for a function.
+	Kind string `json:"kind,omitempty"`
+	// Slug is a connector's catalog slug.
+	Slug       string   `json:"slug,omitempty"`
+	Name       string   `json:"name"`
+	Entrypoint string   `json:"entrypoint"`
+	Sources    []string `json:"sources"`
+	// ContentSHA256 is a connector's bundle digest without its revision.
+	ContentSHA256  string   `json:"content_sha256,omitempty"`
 	SourceSHA256   string   `json:"source_sha256"`
 	ArtifactSHA256 string   `json:"artifact_sha256"`
 	Scenarios      int      `json:"scenarios"`
@@ -45,19 +56,30 @@ func runStackCheck(cmd *cobra.Command, args []string) error {
 	if len(args) == 1 {
 		target = args[0]
 	}
-	cfg, selected, err := selectStack(target)
+	cfg, selected, connectors, err := selectStack(target)
 	if err != nil {
 		return err
 	}
-	prep, err := prepareStack(cmd, cfg, selected)
+	prep, err := prepareStack(cmd, cfg, selected, connectors)
 	if err != nil {
 		return err
 	}
 	reportChecked(prep.results, prep.failed)
 	if prep.failed > 0 {
-		return fmt.Errorf("%d of %d function(s) failed", prep.failed, len(prep.results))
+		return fmt.Errorf("%d of %d %s failed", prep.failed, len(prep.results), unitNoun(prep))
 	}
 	return nil
+}
+
+// unitNoun names what a stack holds, for a count.
+func unitNoun(prep *prepared) string {
+	if len(prep.connectors) == 0 {
+		return "function(s)"
+	}
+	if len(prep.selected) == 0 {
+		return "connector(s)"
+	}
+	return "function(s) and connector(s)"
 }
 
 // prepared is the outcome of bundling and validating a stack. deploy runs the
@@ -74,27 +96,38 @@ type prepared struct {
 	artifacts map[string]*bundle.Result
 	results   []checked
 	failed    int
+
+	// connectors are the selected connectors, with their configuration and
+	// both roles' artifacts keyed by the connector's directory.
+	connectors    []project.Connector
+	connConfig    map[string]project.ConnectorConfig
+	connArtifacts map[string]map[project.Role]*bundle.Result
 }
 
-// selectStack loads the stack and the functions a target selects.
-func selectStack(target string) (*project.Config, []project.Function, error) {
+// selectStack loads the stack and the functions and connectors a target
+// selects.
+func selectStack(target string) (*project.Config, []project.Function, []project.Connector, error) {
 	cfg, err := loadStack()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	functions, err := project.Discover(cfg)
+	functions, connectors, err := project.DiscoverAll(cfg)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	selected, err := project.Select(functions, target, cfg.Project.FunctionsDir)
+	if err := checkSlugs(cfg, connectors); err != nil {
+		return nil, nil, nil, err
+	}
+	selected, conns, err := project.SelectUnits(functions, connectors, target, cfg.Project.FunctionsDir)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	return cfg, selected, nil
+	return cfg, selected, conns, nil
 }
 
-// prepareStack bundles and validates the selected functions of a stack.
-func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Function) (*prepared, error) {
+// prepareStack bundles and validates the selected functions and connectors
+// of a stack.
+func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Function, connectors []project.Connector) (*prepared, error) {
 	// Bundling comes first because it needs nothing external. A syntax or
 	// layout problem is reported without ever touching the network.
 	unitConfig := make(map[string]project.FunctionConfig, len(selected))
@@ -127,17 +160,18 @@ func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Fu
 		})
 	}
 
+	// Connectors are configured and bundled here too, for the same reason.
+	connChecks, err := bundleConnectors(cfg, connectors)
+	if err != nil {
+		return nil, err
+	}
+
 	// Everything below needs the runtime's description of itself, and there is
 	// no local copy of it to fall back on — that is the point.
 	dest, err := resolveStackTarget(cfg)
 	if err != nil {
 		return nil, err
 	}
-	health, tc, err := stackRuntime(cmd, dest)
-	if err != nil {
-		return nil, err
-	}
-
 	// Imports come from the sources rather than the artifacts: a function that
 	// failed to bundle above still needs its dependencies present, or every
 	// later diagnostic is a spurious unresolved-import.
@@ -145,36 +179,61 @@ func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Fu
 	if err != nil {
 		return nil, err
 	}
-	venv := cfg.StatePath("venv")
-	sync, err := pyenv.Sync(cmd.Context(), tc, pyenv.SyncRequest{
-		VenvDir: venv, Health: health, Imports: imports,
-	})
-	if err != nil {
-		return nil, err
-	}
-	reportEnvironment(sync)
-
 	buildDir := cfg.StatePath("build", dest.Env)
 	if err := os.MkdirAll(buildDir, 0o755); err != nil {
 		return nil, err
 	}
 
-	// The sources are checked as well as the artifacts, and not only for
-	// tidiness: a module under _shared/ that no function imports appears in no
-	// artifact, so checking artifacts alone would never look at it. Source
-	// diagnostics also land on the real file directly, with no map in between.
-	srcRes, err := pyenv.TypeCheck(cmd.Context(), tc, cfg.Root, venv, []string{cfg.Project.FunctionsDir})
-	if err != nil {
-		return nil, err
-	}
-	if broken := srcRes.Misconfigured(health); len(broken) > 0 {
-		return nil, environmentBrokenError(venv, broken)
-	}
+	// The functions' runtime is only asked when there are functions to check.
+	// A stack of connectors runs entirely on the connector runtime, and must
+	// not fail because the other runner is down; its shared code is checked
+	// inside each role's artifact, against the runtime that runs it.
+	var health *pyenv.Health
+	var tc *pyenv.Toolchain
+	venv := cfg.StatePath("venv")
 	sourceProblems := map[string][]string{}
-	for _, d := range srcRes.Diagnostics {
-		owner := functionOwning(d.Path, selected, cfg.Project.FunctionsDir)
-		sourceProblems[owner] = append(sourceProblems[owner],
-			fmt.Sprintf("%s:%d: %s [%s]", d.Path, d.Line, d.Message, d.Rule))
+	if len(selected) == 0 && len(connectors) > 0 {
+		if tc, err = pyenv.FindToolchain(); err != nil {
+			return nil, err
+		}
+	} else {
+		if health, tc, err = stackRuntime(cmd, dest); err != nil {
+			return nil, err
+		}
+		sync, err := pyenv.Sync(cmd.Context(), tc, pyenv.SyncRequest{
+			VenvDir: venv, Health: health, Imports: imports,
+		})
+		if err != nil {
+			return nil, err
+		}
+		reportEnvironment(sync)
+
+		// The sources are checked as well as the artifacts, and not only for
+		// tidiness: a module under _shared/ that no function imports appears in no
+		// artifact, so checking artifacts alone would never look at it. Source
+		// diagnostics also land on the real file directly, with no map in between.
+		// Connectors run on another SDK than functions, so their directories are
+		// checked against their own runtime, never against this one.
+		_, allConnectors, err := project.DiscoverAll(cfg)
+		if err != nil {
+			return nil, err
+		}
+		var connectorDirs []string
+		for _, c := range allConnectors {
+			connectorDirs = append(connectorDirs, path.Join(filepath.ToSlash(cfg.Project.FunctionsDir), c.Dir)+"/")
+		}
+		srcRes, err := pyenv.TypeCheckExcluding(cmd.Context(), tc, cfg.Root, venv, []string{cfg.Project.FunctionsDir}, connectorDirs)
+		if err != nil {
+			return nil, err
+		}
+		if broken := srcRes.Misconfigured(health); len(broken) > 0 {
+			return nil, environmentBrokenError(venv, broken)
+		}
+		for _, d := range srcRes.Diagnostics {
+			owner := functionOwning(d.Path, selected, cfg.Project.FunctionsDir)
+			sourceProblems[owner] = append(sourceProblems[owner],
+				fmt.Sprintf("%s:%d: %s [%s]", d.Path, d.Line, d.Message, d.Rule))
+		}
 	}
 
 	byName := map[string]project.Function{}
@@ -259,6 +318,21 @@ func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Fu
 		}
 	}
 
+	prep := &prepared{
+		cfg: cfg, target: dest, selected: selected, config: unitConfig, artifacts: artifacts,
+		connectors: connectors,
+	}
+	connResults, err := checkConnectors(cmd, prep, connChecks, imports, tc, buildDir, sourceProblems)
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range connResults {
+		results = append(results, r)
+		if len(r.Problems) > 0 {
+			failed++
+		}
+	}
+
 	// Diagnostics in shared code belong to no single function. Reporting them
 	// under whichever function happened to import it would be arbitrary, and
 	// dropping them would hide the case this whole pass exists for.
@@ -267,7 +341,8 @@ func prepareStack(cmd *cobra.Command, cfg *project.Config, selected []project.Fu
 		results = append(results, checked{Name: "(shared)", Problems: shared})
 	}
 
-	return &prepared{cfg: cfg, target: dest, selected: selected, config: unitConfig, artifacts: artifacts, results: results, failed: failed}, nil
+	prep.results, prep.failed = results, failed
+	return prep, nil
 }
 
 // mapDiagnostic rewrites an artifact location back to the source it came from.
@@ -304,7 +379,9 @@ func functionOwning(file string, functions []project.Function, functionsDir stri
 //
 // It names --force specifically. A plain sync would reuse the environment,
 // because the stamp records what it was built from and still matches — so the
-// obvious advice is the advice that does nothing.
+// obvious advice is the advice that does nothing. --force rebuilds the
+// connector environment as well as the functions', so the advice holds for
+// either.
 func environmentBrokenError(venv string, broken []string) error {
 	return fmt.Errorf(
 		"the environment in %s cannot resolve %s, which the runtime reports as installed.\n"+
@@ -341,6 +418,10 @@ func reportChecked(results []checked, failed int) {
 		return
 	}
 	for _, r := range results {
+		if r.Kind == "connector" {
+			reportCheckedConnector(r)
+			continue
+		}
 		if len(r.Problems) == 0 {
 			scenarios := ""
 			if r.Scenarios > 0 {

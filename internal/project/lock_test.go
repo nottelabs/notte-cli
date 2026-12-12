@@ -193,3 +193,45 @@ func TestForgetDropsOneEnvironment(t *testing.T) {
 	}
 	lock.Forget("missing/main.py", "prod")
 }
+
+// Connector state is per environment and keyed by slug, and a lock without
+// connectors stays byte-identical to the format functions already had.
+func TestConnectorStateRoundTrips(t *testing.T) {
+	dir := t.TempDir()
+	lock := &Lock{Version: LockVersion}
+	lock.Record("report/main.py", "prod", EnvState{FunctionID: "f1", SourceSHA256: "s", ArtifactSHA256: "a"})
+	if err := lock.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(filepath.Join(dir, LockName))
+	if strings.Contains(string(before), "connectors") {
+		t.Fatalf("a lock without connectors should not mention them:\n%s", before)
+	}
+
+	lock.RecordConnector("zillow", "staging", ConnectorState{Revision: 3, ContentSHA256: "c3", BundleSHA256: "b3"})
+	lock.RecordConnector("bluesky", "staging", ConnectorState{Revision: 20, ContentSHA256: "c", BundleSHA256: "b"})
+	lock.RecordConnector("bluesky", "prod", ConnectorState{Revision: 19, ContentSHA256: "c0", BundleSHA256: "b0"})
+	if err := lock.Save(dir); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := os.ReadFile(filepath.Join(dir, LockName))
+	if !strings.Contains(string(raw), `"connectors": [`+"\n"+`    {"slug":"bluesky"`) {
+		t.Fatalf("connectors should be sorted, one per line:\n%s", raw)
+	}
+	loaded, err := LoadLock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st, ok := loaded.ConnectorState("bluesky", "staging"); !ok || st.Revision != 20 {
+		t.Fatalf("staging = %+v %v", st, ok)
+	}
+	if st, ok := loaded.ConnectorState("bluesky", "prod"); !ok || st.Revision != 19 {
+		t.Fatalf("prod = %+v %v", st, ok)
+	}
+	if _, ok := loaded.ConnectorState("bluesky", "dev"); ok {
+		t.Fatal("dev never deployed it")
+	}
+	if len(loaded.Functions) != 1 {
+		t.Fatal("functions must survive beside connectors")
+	}
+}

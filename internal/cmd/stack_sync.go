@@ -25,7 +25,10 @@ packages it ships, so an editor resolves imports the way the runtime will.
 Only the allowlisted packages your functions actually import are installed:
 the runtime's list is closed, so this is an intersection rather than
 dependency resolution. Deploy and check do this automatically; sync is the
-explicit form, and the one to run after cloning a stack.`,
+explicit form, and the one to run after cloning a stack.
+
+A stack with connectors also gets .notte/venv-v110, which mirrors the
+connector runtime. --force rebuilds both.`,
 	Args: cobra.NoArgs,
 	RunE: runStackSync,
 }
@@ -57,13 +60,30 @@ func runStackSync(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	sync, err := pyenv.Sync(cmd.Context(), tc, pyenv.SyncRequest{
+	sync, err := syncEnvironment(cmd.Context(), tc, pyenv.SyncRequest{
 		VenvDir: cfg.StatePath("venv"), Health: health, Imports: imports, Force: stackSyncForce,
 	})
 	if err != nil {
 		return err
 	}
 	reportEnvironment(sync)
+
+	// Connectors run on their own runtime, so they have their own
+	// environment, and --force has to rebuild that one too: it is what a
+	// connector check that cannot resolve an installed package tells people
+	// to run.
+	// A layout error does not stop sync: it builds the editor's environment
+	// while the stack is being repaired, and check reports the error.
+	_, connectors, err := project.DiscoverAll(cfg)
+	if err != nil {
+		PrintInfo(fmt.Sprintf("connector environment not synced: %v", err))
+	}
+	connectorVenv := ""
+	if err == nil && len(connectors) > 0 {
+		if _, connectorVenv, err = connectorRuntime(cmd, cfg, dest, tc, imports, stackSyncForce); err != nil {
+			return err
+		}
+	}
 
 	installed := make([]string, 0, len(sync.Installed))
 	for _, p := range sync.Installed {
@@ -84,6 +104,7 @@ func runStackSync(cmd *cobra.Command, args []string) error {
 			"allowed_but_missing": sync.AllowedButMissing,
 			"not_allowed":         sync.NotAllowed,
 			"reused":              sync.Reused,
+			"connector_venv":      connectorVenv,
 		},
 	)
 }

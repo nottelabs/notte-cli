@@ -481,6 +481,86 @@ func IsTestFile(p string) bool {
 // scrapers/report/main.py). A path may start with the functions directory
 // itself, so shell completion on the tree works.
 func Select(functions []Function, target, functionsDir string) ([]Function, error) {
+	out, err := selectFunctions(functions, target, functionsDir)
+	if err != nil || len(out) > 0 || target == "" || target == "all" {
+		return out, err
+	}
+	return nil, noMatch(target, functionsDir, functions, nil)
+}
+
+// SelectUnits filters functions and connectors by one target. A target only
+// has to match one kind: `notte stack deploy bluesky` deploys the connector
+// bluesky in a stack that also has functions.
+//
+// A connector matches by its directory name or a glob of it, or by its path
+// under the functions directory (auth/bluesky, auth/bluesky/login.py).
+func SelectUnits(functions []Function, connectors []Connector, target, functionsDir string) ([]Function, []Connector, error) {
+	if target == "" || target == "all" {
+		return functions, connectors, nil
+	}
+	fns, err := selectFunctions(functions, target, functionsDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	conns, err := selectConnectors(connectors, target, functionsDir)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(fns) == 0 && len(conns) == 0 {
+		return nil, nil, noMatch(target, functionsDir, functions, connectors)
+	}
+	return fns, conns, nil
+}
+
+func selectConnectors(connectors []Connector, target, functionsDir string) ([]Connector, error) {
+	raw := filepath.ToSlash(target)
+	isPath := strings.Contains(raw, "/") || strings.HasSuffix(raw, ".py")
+	clean := strings.Trim(path.Clean(raw), "/")
+	if dir := path.Clean(filepath.ToSlash(functionsDir)); functionsDir != "" {
+		clean = strings.TrimPrefix(clean, dir+"/")
+	}
+	for _, role := range []string{"/" + LoginEntrypoint, "/" + VerifierEntrypoint} {
+		clean = strings.TrimSuffix(clean, role)
+	}
+	var out []Connector
+	for _, c := range connectors {
+		subject := c.Name
+		if isPath {
+			subject = c.Dir
+		}
+		ok, err := path.Match(clean, subject)
+		if err != nil {
+			return nil, fmt.Errorf("invalid pattern %q: %w", target, err)
+		}
+		if ok || subject == clean {
+			out = append(out, c)
+		}
+	}
+	return out, nil
+}
+
+func noMatch(target, functionsDir string, functions []Function, connectors []Connector) error {
+	names := make([]string, 0, len(functions)+len(connectors))
+	for _, f := range functions {
+		names = append(names, f.ID())
+	}
+	for _, c := range connectors {
+		names = append(names, c.Name+" (connector)")
+	}
+	shown := filepath.ToSlash(target)
+	if dir := path.Clean(filepath.ToSlash(functionsDir)); functionsDir != "" {
+		shown = strings.TrimPrefix(strings.Trim(path.Clean(shown), "/"), dir+"/")
+	}
+	shown = strings.TrimSuffix(strings.TrimSuffix(shown, "/"+EntrypointName), ".py")
+	what := "function"
+	if len(connectors) > 0 {
+		what = "function or connector"
+	}
+	return fmt.Errorf("no %s matches %q (have: %s)", what, shown, strings.Join(names, ", "))
+}
+
+// selectFunctions is Select without the error for an empty result.
+func selectFunctions(functions []Function, target, functionsDir string) ([]Function, error) {
 	if target == "" || target == "all" {
 		return functions, nil
 	}
@@ -534,13 +614,6 @@ func Select(functions []Function, target, functionsDir string) ([]Function, erro
 		if ok {
 			out = append(out, f)
 		}
-	}
-	if len(out) == 0 {
-		names := make([]string, 0, len(functions))
-		for _, f := range functions {
-			names = append(names, f.ID())
-		}
-		return nil, fmt.Errorf("no function matches %q (have: %s)", target, strings.Join(names, ", "))
 	}
 	return out, nil
 }

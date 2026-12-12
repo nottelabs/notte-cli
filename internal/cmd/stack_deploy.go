@@ -19,6 +19,7 @@ import (
 )
 
 var (
+	stackDeployDryRun      bool
 	stackDeployYes         bool
 	stackDeployForceCreate bool
 	stackDeployAllowSecret bool
@@ -26,12 +27,22 @@ var (
 
 var stackDeployCmd = &cobra.Command{
 	Use:   "deploy [target]",
-	Short: "Build, validate and upload every function",
+	Short: "Build, validate and upload every function and connector",
 	Long: `Bundle each function, validate it against the runtime, upload what
 changed, and apply any schedules.
 
 A function is uploaded only when its sources have changed since the last
-deploy to this environment, tracked per environment in notte.lock.json.`,
+deploy to this environment, tracked per environment in notte.lock.json.
+
+A managed-auth connector is imported with both roles together through
+POST /managed-auth/templates/import: a dry run first, whose field-level diff is
+shown, then the import, which the API refuses if the template changed after
+the dry run. Revisions are derived: the next one above what the environment
+holds, recorded per environment in notte.lock.json. An environment holding a
+newer revision than this checkout knows is never overwritten. Importing needs
+the API key of the Managed Auth Connectors organization for that environment.
+
+--dry-run shows all of it and writes nothing.`,
 	Args: cobra.MaximumNArgs(1),
 	RunE: runStackDeploy,
 }
@@ -39,6 +50,8 @@ deploy to this environment, tracked per environment in notte.lock.json.`,
 func init() {
 	stackCmd.AddCommand(stackDeployCmd)
 	stackDeployCmd.Flags().BoolVar(&stackDeployYes, "yes", false, "Do not ask before writing")
+	stackDeployCmd.Flags().BoolVar(&stackDeployDryRun, "dry-run", false,
+		"Show what would be written, previewing each connector import, and write nothing")
 	stackDeployCmd.Flags().BoolVar(&stackDeployForceCreate, "force-create", false,
 		"Create even when a function of the same name already exists remotely")
 	stackDeployCmd.Flags().BoolVar(&stackDeployAllowSecret, "allow-missing-secrets", false,
@@ -92,7 +105,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	if len(args) == 1 {
 		target = args[0]
 	}
-	cfg, selected, err := selectStack(target)
+	cfg, selected, connectors, err := selectStack(target)
 	if err != nil {
 		return err
 	}
@@ -105,13 +118,13 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 
 	// Validation runs first and in full. Uploading code that check would have
 	// rejected just moves the failure somewhere more expensive.
-	prep, err := prepareStack(cmd, cfg, selected)
+	prep, err := prepareStack(cmd, cfg, selected, connectors)
 	if err != nil {
 		return err
 	}
 	if prep.failed > 0 {
 		reportChecked(prep.results, prep.failed)
-		return fmt.Errorf("%d function(s) failed validation; nothing was uploaded", prep.failed)
+		return fmt.Errorf("%d %s failed validation; nothing was uploaded", prep.failed, unitNoun(prep))
 	}
 
 	lock, err := project.LoadLock(prep.cfg.Root)
@@ -126,33 +139,110 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 	ctx, cancel := GetContextWithTimeout(cmd.Context())
 	defer cancel()
 
-	remote, err := listAllFunctions(ctx, client)
+	var writes []plannedWrite
+	var unchanged []string
+	if len(prep.selected) > 0 {
+		remote, err := listAllFunctions(ctx, client)
+		if err != nil {
+			return err
+		}
+		present := make(map[string]bool, len(all))
+		for _, fn := range all {
+			present[fn.Entrypoint] = true
+		}
+		writes, unchanged, err = planWrites(prep, lock, env, remote, present, stackDeployForceCreate)
+		if err != nil {
+			return err
+		}
+	}
+
+	// Connectors are planned in full before anything is written, functions
+	// included: a connector the environment refuses stops the deploy while it
+	// is still free to stop.
+	conns, err := planConnectors(cmd, prep, lock, env)
 	if err != nil {
 		return err
 	}
-	present := make(map[string]bool, len(all))
-	for _, fn := range all {
-		present[fn.Entrypoint] = true
-	}
-	writes, unchanged, err := planWrites(prep, lock, env, remote, present, stackDeployForceCreate)
-	if err != nil {
-		return err
+	var connWrites []*connPlan
+	for _, cp := range conns {
+		if cp.plan.Writes() {
+			connWrites = append(connWrites, cp)
+		}
 	}
 
 	for _, name := range unchanged {
 		PrintInfo(fmt.Sprintf("  unchanged  %s", name))
 	}
-	if len(writes) == 0 {
-		return PrintResult("nothing to deploy", map[string]any{"unchanged": unchanged, "deployed": []any{}})
+	for _, cp := range conns {
+		if !cp.plan.Writes() {
+			PrintInfo(fmt.Sprintf("  unchanged  %-24s revision %d", cp.label(), cp.plan.Bundle.Revision))
+		}
 	}
 
-	if err := confirmWrites(writes, env); err != nil {
+	if stackDeployDryRun {
+		if len(writes) > 0 || len(connWrites) > 0 {
+			printPlan(writes, connWrites, env)
+		}
+		return PrintResult("\ndry run: nothing was written", map[string]any{
+			"env": env, "dry_run": true, "unchanged": unchanged,
+			"functions": plannedJSON(writes), "connectors": connectorsJSON(conns),
+		})
+	}
+
+	// A connector the environment already holds with these contents is
+	// adopted: nothing is written, but the lock learns its revision.
+	if err := adoptUnchanged(conns, lock, env, prep.cfg.Root); err != nil {
 		return err
 	}
 
-	configured, err := configuredSecretNames(ctx, client)
+	if len(writes) == 0 && len(connWrites) == 0 {
+		return PrintResult("nothing to deploy", map[string]any{
+			"unchanged": unchanged, "deployed": []any{}, "connectors": connectorsJSON(conns),
+		})
+	}
+
+	if err := confirmWrites(writes, connWrites, env); err != nil {
+		return err
+	}
+
+	// A fresh deadline: the one above was spent on planning, connector
+	// previews and the confirmation prompt.
+	applyCtx, applyCancel := GetContextWithTimeout(cmd.Context())
+	defer applyCancel()
+	deployed, refused, err := applyFunctionWrites(applyCtx, client, prep, lock, env, writes)
 	if err != nil {
 		return err
+	}
+	connDeployed, err := applyConnectorWrites(cmd, prep, lock, env, connWrites)
+	if err != nil {
+		return err
+	}
+
+	if err := PrintResult("", map[string]any{
+		"env": env, "deployed": deployed, "unchanged": unchanged, "schedules_refused": refused,
+		"connectors": connDeployed,
+	}); err != nil {
+		return err
+	}
+	if refused > 0 {
+		// The uploads landed; only the schedules did not. Exit non-zero because
+		// something asked for was not done — but never pretend nothing happened.
+		return fmt.Errorf("%d schedule(s) not applied because required secrets are missing", refused)
+	}
+	return nil
+}
+
+// applyFunctionWrites uploads each planned function write, recording each in
+// the lock as it lands, and applies its metadata and schedule.
+func applyFunctionWrites(ctx context.Context, client *api.NotteClient, prep *prepared,
+	lock *project.Lock, env string, writes []plannedWrite,
+) ([]map[string]any, int, error) {
+	if len(writes) == 0 {
+		return []map[string]any{}, 0, nil
+	}
+	configured, err := configuredSecretNames(ctx, client)
+	if err != nil {
+		return nil, 0, err
 	}
 
 	deployed := make([]map[string]any, 0, len(writes))
@@ -162,7 +252,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 		if !w.upload {
 			// Only the project changed: the code deployed is already this code.
 			if err := moveToProject(ctx, client, w, lock, env, prep.cfg.Root); err != nil {
-				return err
+				return nil, 0, err
 			}
 			PrintInfo(fmt.Sprintf("  moved    %-24s %s", w.fn.ID(), w.projectNote()))
 			deployed = append(deployed, map[string]any{
@@ -174,7 +264,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 		result, err := uploadFunction(ctx, client, fc, w)
 		if err != nil {
 			// Record nothing: the write did not land.
-			return fmt.Errorf("%s: %w", w.fn.ID(), err)
+			return nil, 0, fmt.Errorf("%s: %w", w.fn.ID(), err)
 		}
 
 		// The hash advances to what was pushed even though the version may not
@@ -197,7 +287,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 			lock.Forget(w.movedFrom, env)
 		}
 		if err := lock.Save(prep.cfg.Root); err != nil {
-			return err
+			return nil, 0, err
 		}
 
 		verb := w.verb() + "d"
@@ -213,7 +303,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 		if w.project != nil {
 			if w.existingID != "" {
 				if err := moveToProject(ctx, client, w, lock, env, prep.cfg.Root); err != nil {
-					return err
+					return nil, 0, err
 				}
 			}
 			PrintInfo("       " + w.projectNote())
@@ -262,7 +352,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 			PrintInfo("       NOT scheduled — a scheduled run would fail preflight (--allow-missing-secrets to override)")
 		default:
 			if err := applySchedule(ctx, client, result.id, cron, fc.CronVariables); err != nil {
-				return fmt.Errorf("%s: schedule: %w", w.fn.ID(), err)
+				return nil, 0, fmt.Errorf("%s: schedule: %w", w.fn.ID(), err)
 			}
 			entry["scheduled"] = true
 			PrintInfo(fmt.Sprintf("       scheduled  %s", cron))
@@ -270,17 +360,7 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 		deployed = append(deployed, entry)
 	}
 
-	if err := PrintResult("", map[string]any{
-		"env": env, "deployed": deployed, "unchanged": unchanged, "schedules_refused": refused,
-	}); err != nil {
-		return err
-	}
-	if refused > 0 {
-		// The uploads landed; only the schedules did not. Exit non-zero because
-		// something asked for was not done — but never pretend nothing happened.
-		return fmt.Errorf("%d schedule(s) not applied because required secrets are missing", refused)
-	}
-	return nil
+	return deployed, refused, nil
 }
 
 // confirmWrites shows what is about to be written and asks.
@@ -288,27 +368,14 @@ func runStackDeploy(cmd *cobra.Command, args []string) error {
 // Non-interactive callers must pass --yes rather than being assumed to have
 // agreed: marketplace's push refuses without a terminal for the same reason,
 // and names the ways out instead of failing silently.
-func confirmWrites(writes []plannedWrite, env string) error {
-	PrintInfo(fmt.Sprintf("\nAbout to write %d function(s) to %s:", len(writes), env))
-	for _, w := range writes {
-		line := fmt.Sprintf("  %-7s %-24s", w.verb(), w.fn.ID())
-		if w.upload {
-			line += " " + short(w.artifact.ArtifactSHA256)
-		}
-		if note := w.projectNote(); note != "" {
-			line += "  " + note
-		}
-		if w.movedFrom != "" {
-			line += "  (moved from " + w.movedFrom + ")"
-		}
-		PrintInfo(line)
-	}
+func confirmWrites(writes []plannedWrite, conns []*connPlan, env string) error {
+	printPlan(writes, conns, env)
 	if stackDeployYes || skipConfirmation {
 		return nil
 	}
 	if !stdinIsTerminal() {
 		return fmt.Errorf("refusing to write %d change(s) without confirmation, and there is no terminal to ask.\n"+
-			"  pass --yes to proceed, or run `notte stack check` to review first", len(writes))
+			"  pass --yes to proceed, or --dry-run to review first", len(writes)+len(conns))
 	}
 	ok, err := confirmDeploy(os.Stdin, os.Stderr, env)
 	if err != nil {

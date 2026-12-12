@@ -116,6 +116,13 @@ type gitlabDiagnostic struct {
 // forgot to generate the file — and leaves no machine-specific absolute path
 // in the user's repository.
 func TypeCheck(ctx context.Context, tc *Toolchain, dir, venvDir string, targets []string) (*TypeCheckResult, error) {
+	return TypeCheckExcluding(ctx, tc, dir, venvDir, targets, nil)
+}
+
+// TypeCheckExcluding is TypeCheck skipping the files exclude matches, as
+// gitignore-style patterns relative to dir. It is how one tree is checked
+// against two runtimes: connectors run on another SDK than functions do.
+func TypeCheckExcluding(ctx context.Context, tc *Toolchain, dir, venvDir string, targets, exclude []string) (*TypeCheckResult, error) {
 	if len(targets) == 0 {
 		return &TypeCheckResult{}, nil
 	}
@@ -125,14 +132,18 @@ func TypeCheck(ctx context.Context, tc *Toolchain, dir, venvDir string, targets 
 		return nil, fmt.Errorf("no interpreter at %s: %w", PythonPath(venvDir), err)
 	}
 
-	args := append([]string{
+	args := []string{
 		"ty@" + TyVersion, "check",
 		"--python", venvDir,
 		"--output-format", "gitlab",
 		// Diagnostics are read from stdout, never from the exit code — the
 		// same reason the health endpoint always answers 200.
 		"--exit-zero",
-	}, targets...)
+	}
+	for _, pattern := range exclude {
+		args = append(args, "--exclude", pattern)
+	}
+	args = append(args, targets...)
 
 	cmd := exec.CommandContext(ctx, tc.UV+"x", args...)
 	cmd.Dir = dir

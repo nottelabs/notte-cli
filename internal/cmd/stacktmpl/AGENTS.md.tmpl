@@ -71,6 +71,43 @@ unless deploy put it there.
   `from notte_sdk.types import os`. Bare `import os` is rejected.
 - **No `sys`, `subprocess`, `pathlib`, `importlib`, `tempfile`.**
 
+## Managed-auth connectors
+
+A directory with `login.py` and `verifier.py` instead of `main.py` is a
+managed-auth connector: two functions and a catalog entry, deployed together.
+
+```
+functions/
+  _shared/contract.py     LoginResult, VerifierResult
+  opentable_restaurants/
+    login.py              def run(session_id: str) -> LoginResult
+    verifier.py           def run(session_id: str) -> VerifierResult
+    connector.toml        the catalog entry
+```
+
+- Each role defines exactly `run(session_id: str)`, annotated to return
+  `LoginResult` or `VerifierResult`, never calls `run()` at module level, and
+  annotates nothing as a bare `Any` or `object`.
+- `connector.toml` holds the template: `name`, `domain`, `category` and
+  `color` are required; `description`, `method`, `login_url`,
+  `allowed_domains`, `supports_totp`, `supports_email_2fa`,
+  `supports_sms_2fa`, `proxy_country` (default `"us"`), `requires_headful` and
+  `use_static_ip` are optional; `[login]` and `[verifier]` each need a `name`.
+  An unknown key is an error. A role's `name` and `description` reach the
+  catalog with the next change to that role's code: the API writes them only
+  with a new version of the role.
+- The catalog slug is the directory name. A slug with dashes cannot be a
+  package name, so such a connector sets `slug = "opentable-restaurants"`.
+- Never write `revision` by hand. Deploy picks the next one and records it in
+  `notte.lock.json`. The key exists for a connector adopted from elsewhere:
+  it is the revision that connector already had.
+- Connectors run on the SDK 1.10 runtime, and `notte stack check` checks them
+  against it. `notte stack deploy --dry-run` asks the API, which applies the
+  runtime's full rules and shows the field-level diff without writing.
+- Importing needs the Managed Auth Connectors organization's key for the
+  environment, for example `api_key = "${env:MANAGED_AUTH_CATALOG_API_KEY}"`
+  in its `[env.*]` block.
+
 ## Test scenarios
 
 A function may carry recorded inputs, one JSON file per scenario:

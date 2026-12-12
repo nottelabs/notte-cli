@@ -230,3 +230,27 @@ func TestFetchHealthTrimsTrailingSlash(t *testing.T) {
 		t.Fatalf("path = %q", path)
 	}
 }
+
+// Connectors run on another runtime than functions. Validating against a
+// runner that answered for the wrong generation would apply the wrong rules
+// silently, so it is an error.
+func TestFetchHealthForRefusesAnotherGeneration(t *testing.T) {
+	var asked string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = r.URL.Query().Get("sdk_generation")
+		_, _ = w.Write([]byte(`{"status":"ok","python_version":"3.12.0","runtime_digest":"d","sdk_generation":"v19"}`))
+	}))
+	defer srv.Close()
+
+	if _, err := FetchHealthFor(context.Background(), srv.Client(), srv.URL, "k", "v110"); err == nil ||
+		!strings.Contains(err.Error(), `"v19"`) {
+		t.Fatalf("a v19 answer to a v110 question should be refused: %v", err)
+	}
+	if asked != "v110" {
+		t.Fatalf("asked for %q", asked)
+	}
+	h, err := FetchHealthFor(context.Background(), srv.Client(), srv.URL, "k", "v19")
+	if err != nil || h.SDKGeneration != "v19" {
+		t.Fatalf("got %+v, %v", h, err)
+	}
+}

@@ -140,15 +140,133 @@ func TestUnknownConnectorConfigIsRejected(t *testing.T) {
 	}
 }
 
+func validConnector() ConnectorConfig {
+	return ConnectorConfig{
+		Name: "Bluesky", Domain: "bsky.app", Category: "Social", Color: "#0085ff", ProxyCountry: "us",
+		Login:    RoleConfig{Name: "Bluesky managed login"},
+		Verifier: RoleConfig{Name: "Bluesky login verifier"},
+	}
+}
+
 func TestConnectorConfigValidation(t *testing.T) {
-	ok := ConnectorConfig{Name: "Bluesky", Domain: "bsky.app", Color: "#0085ff", ProxyCountry: "us"}
+	ok := validConnector()
 	if p := ok.Validate("bluesky"); len(p) != 0 {
 		t.Fatalf("valid config reported %v", p)
 	}
 	bad := ConnectorConfig{Color: "0085ff", ProxyCountry: "usa"}
 	p := bad.Validate("bluesky")
-	if len(p) != 4 {
-		t.Fatalf("expected name, domain, color and proxy_country problems, got %v", p)
+	for _, want := range []string{"needs name", "needs domain", "needs category", "color", "proxy_country", "login.name", "verifier.name"} {
+		if !strings.Contains(strings.Join(p, "\n"), want) {
+			t.Errorf("expected a problem mentioning %q, got %v", want, p)
+		}
+	}
+}
+
+// The catalog's own limits, so a long description is a check failure rather
+// than a 422 halfway through a deploy.
+func TestConnectorConfigEnforcesTheCatalogLimits(t *testing.T) {
+	c := validConnector()
+	c.Description = strings.Repeat("x", 501)
+	c.Login.Name = strings.Repeat("y", 121)
+	c.Revision = -1
+	p := strings.Join(c.Validate("bluesky"), "\n")
+	for _, want := range []string{"description is 501 characters", "login.name is 121 characters", "revision -1"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("expected %q in %s", want, p)
+		}
+	}
+}
+
+// A directory has to be an importable package, a catalog slug cannot have an
+// underscore: opentable_restaurants/ deploys as opentable-restaurants only by
+// saying so, never by a silent rewrite that a folder rename would change.
+func TestSlugIsTheDirectoryNameOrSpelledOut(t *testing.T) {
+	c := validConnector()
+	if got := c.SlugFor("bluesky"); got != "bluesky" {
+		t.Fatalf("slug = %q", got)
+	}
+	p := strings.Join(c.Validate("opentable_restaurants"), "\n")
+	if !strings.Contains(p, `slug = "opentable-restaurants"`) {
+		t.Fatalf("an underscored directory should be told the slug to set: %s", p)
+	}
+	c.Slug = "opentable-restaurants"
+	if p := c.Validate("opentable_restaurants"); len(p) != 0 {
+		t.Fatalf("an explicit slug should satisfy it: %v", p)
+	}
+	if got := c.Template("opentable_restaurants")["slug"]; got != "opentable-restaurants" {
+		t.Fatalf("template slug = %v", got)
+	}
+	// A hyphenated directory is already a slug.
+	if p := validConnector().Validate("shop-apotheke"); len(p) != 0 {
+		t.Fatalf("a hyphenated directory needs no slug key: %v", p)
+	}
+	c.Slug = "Bad_Slug"
+	if p := c.Validate("x"); len(p) != 1 {
+		t.Fatalf("an invalid explicit slug should be refused: %v", p)
+	}
+}
+
+// Every template field is sent, with managed-auth's defaults for what is
+// unset, because an import overwrites the whole row.
+func TestTemplateSendsEveryFieldWithManagedAuthDefaults(t *testing.T) {
+	tmpl := ConnectorConfig{Name: "N", Domain: "d.test", Category: "C", Color: "#000000"}.Template("n")
+	want := map[string]any{
+		"slug": "n", "description": "", "method": "Managed login", "login_url": nil,
+		"supports_totp": false, "supports_email_2fa": false, "supports_sms_2fa": false,
+		"proxy_country": "us", "requires_headful": false, "use_static_ip": false,
+	}
+	for k, v := range want {
+		if tmpl[k] != v {
+			t.Errorf("%s = %#v, want %#v", k, tmpl[k], v)
+		}
+	}
+	if d, ok := tmpl["allowed_domains"].([]any); !ok || len(d) != 0 {
+		t.Errorf("allowed_domains = %#v, want an empty list", tmpl["allowed_domains"])
+	}
+	if len(tmpl) != 15 {
+		t.Errorf("template has %d fields; managed-auth's TEMPLATE_FIELDS has 15", len(tmpl))
+	}
+	on := ConnectorConfig{UseStaticIP: true}.Template("n")
+	if on["use_static_ip"] != true {
+		t.Error("use_static_ip should be sent")
+	}
+}
+
+func TestTwoConnectorsCannotClaimOneSlug(t *testing.T) {
+	conns := []Connector{{Name: "a", Dir: "a"}, {Name: "b", Dir: "b"}}
+	configs := map[string]ConnectorConfig{"b": {Slug: "a"}}
+	if err := CheckConnectorSlugs(conns, configs); err == nil {
+		t.Fatal("b's slug key claims a's slug")
+	}
+}
+
+func TestSelectUnitsMatchesEitherKind(t *testing.T) {
+	fns, conns, err := discoverAll(t, map[string]string{
+		"functions/auth/bluesky/login.py":    "def run(session_id: str):\n    return 1\n",
+		"functions/auth/bluesky/verifier.py": "def run(session_id: str):\n    return 1\n",
+		"functions/report/main.py":           "def run():\n    return 1\n",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for target, want := range map[string][2]int{
+		"":                                {1, 1},
+		"bluesky":                         {0, 1},
+		"blue*":                           {0, 1},
+		"auth/bluesky":                    {0, 1},
+		"functions/auth/bluesky/login.py": {0, 1},
+		"report":                          {1, 0},
+	} {
+		f, c, err := SelectUnits(fns, conns, target, "functions")
+		if err != nil {
+			t.Fatalf("%q: %v", target, err)
+		}
+		if len(f) != want[0] || len(c) != want[1] {
+			t.Errorf("%q selected %d function(s) and %d connector(s), want %v", target, len(f), len(c), want)
+		}
+	}
+	if _, _, err := SelectUnits(fns, conns, "nothing", "functions"); err == nil || !strings.Contains(err.Error(), "bluesky (connector)") {
+		t.Fatalf("a target matching nothing should list both kinds: %v", err)
 	}
 }
 

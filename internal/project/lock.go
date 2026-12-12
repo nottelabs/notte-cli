@@ -21,6 +21,56 @@ const LockVersion = 1
 type Lock struct {
 	Version   int         `json:"version"`
 	Functions []LockEntry `json:"functions"`
+	// Connectors are keyed by catalog slug rather than path. A connector has
+	// no function id to carry: the API owns its two functions, and the slug is
+	// the identity an import addresses.
+	Connectors []ConnectorLockEntry `json:"connectors,omitempty"`
+}
+
+// ConnectorLockEntry is one connector's per-environment state.
+type ConnectorLockEntry struct {
+	Slug string                    `json:"slug"`
+	Envs map[string]ConnectorState `json:"envs"`
+}
+
+// ConnectorState is what one environment holds of one connector, as of the
+// last deploy from this checkout.
+type ConnectorState struct {
+	// Revision is the catalog revision that deploy installed or found. The
+	// next one is derived from it, so nobody maintains it by hand.
+	Revision int `json:"revision"`
+	// ContentSHA256 is the bundle digest with the revision left out. It
+	// answers "does this need deploying?" offline: the revision is chosen at
+	// deploy time, so it cannot be part of what is compared beforehand.
+	ContentSHA256 string `json:"content_sha256"`
+	// BundleSHA256 is the digest of the bundle as imported, revision
+	// included: the value the API echoed back.
+	BundleSHA256 string `json:"bundle_sha256"`
+}
+
+// ConnectorState returns what env knows about the connector slug.
+func (l *Lock) ConnectorState(slug, env string) (ConnectorState, bool) {
+	for _, e := range l.Connectors {
+		if e.Slug == slug {
+			st, ok := e.Envs[env]
+			return st, ok
+		}
+	}
+	return ConnectorState{}, false
+}
+
+// RecordConnector stores what env now holds of slug.
+func (l *Lock) RecordConnector(slug, env string, state ConnectorState) {
+	for i := range l.Connectors {
+		if l.Connectors[i].Slug == slug {
+			if l.Connectors[i].Envs == nil {
+				l.Connectors[i].Envs = map[string]ConnectorState{}
+			}
+			l.Connectors[i].Envs[env] = state
+			return
+		}
+	}
+	l.Connectors = append(l.Connectors, ConnectorLockEntry{Slug: slug, Envs: map[string]ConnectorState{env: state}})
 }
 
 // LockEntry is one function's per-environment state.
@@ -85,26 +135,47 @@ func LoadLock(dir string) (*Lock, error) {
 // as one changed line rather than a reflowed block.
 func (l *Lock) Save(dir string) error {
 	sort.Slice(l.Functions, func(i, j int) bool { return l.Functions[i].Path < l.Functions[j].Path })
+	sort.Slice(l.Connectors, func(i, j int) bool { return l.Connectors[i].Slug < l.Connectors[j].Slug })
 
 	var buf bytes.Buffer
 	buf.WriteString("{\n")
 	fmt.Fprintf(&buf, "  \"version\": %d,\n", l.Version)
-	buf.WriteString("  \"functions\": [\n")
-	for i, entry := range l.Functions {
+	if err := writeLines(&buf, "functions", l.Functions, len(l.Connectors) > 0); err != nil {
+		return err
+	}
+	// Only when there are any, so a stack of functions keeps the exact lock
+	// it had before connectors existed.
+	if len(l.Connectors) > 0 {
+		if err := writeLines(&buf, "connectors", l.Connectors, false); err != nil {
+			return err
+		}
+	}
+	buf.WriteString("}\n")
+
+	return os.WriteFile(filepath.Join(dir, LockName), buf.Bytes(), 0o644)
+}
+
+// writeLines writes a JSON array member with one element per line.
+func writeLines[T any](buf *bytes.Buffer, key string, entries []T, more bool) error {
+	fmt.Fprintf(buf, "  %q: [\n", key)
+	for i, entry := range entries {
 		line, err := json.Marshal(entry)
 		if err != nil {
-			return fmt.Errorf("encode %s: %w", entry.Path, err)
+			return fmt.Errorf("encode %s: %w", key, err)
 		}
 		buf.WriteString("    ")
 		buf.Write(line)
-		if i < len(l.Functions)-1 {
+		if i < len(entries)-1 {
 			buf.WriteByte(',')
 		}
 		buf.WriteByte('\n')
 	}
-	buf.WriteString("  ]\n}\n")
-
-	return os.WriteFile(filepath.Join(dir, LockName), buf.Bytes(), 0o644)
+	buf.WriteString("  ]")
+	if more {
+		buf.WriteByte(',')
+	}
+	buf.WriteByte('\n')
+	return nil
 }
 
 // Entry returns the entry for a path, or nil.

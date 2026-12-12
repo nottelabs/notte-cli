@@ -36,6 +36,21 @@ type Variable struct {
 // the validator owns structure. Trusting the SDK's list would reject
 // httpcloak, which ~333 deployed functions import.
 func Validate(ctx context.Context, venvDir string, health *Health, source string) (*Verdict, error) {
+	return runValidator(ctx, venvDir, health, source, "")
+}
+
+// ValidateConnectorRole is Validate plus a managed-auth connector role's own
+// contract: run(session_id: str) returning LoginResult or VerifierResult, no
+// module-level run() call, and no bare Any or object annotation. role is
+// "login" or "verifier".
+func ValidateConnectorRole(ctx context.Context, venvDir string, health *Health, source, role string) (*Verdict, error) {
+	if role != "login" && role != "verifier" {
+		return nil, fmt.Errorf("unknown connector role %q", role)
+	}
+	return runValidator(ctx, venvDir, health, source, role)
+}
+
+func runValidator(ctx context.Context, venvDir string, health *Health, source, role string) (*Verdict, error) {
 	if !health.Complete() {
 		return nil, fmt.Errorf("cannot validate against a %s runtime report: it carries no import list", health.Status)
 	}
@@ -46,7 +61,11 @@ func Validate(ctx context.Context, venvDir string, health *Health, source string
 		allowed = append(allowed, p.ImportName)
 	}
 
-	request, err := json.Marshal(map[string]any{"source": source, "allowed_imports": allowed})
+	req := map[string]any{"source": source, "allowed_imports": allowed}
+	if role != "" {
+		req["connector_role"] = role
+	}
+	request, err := json.Marshal(req)
 	if err != nil {
 		return nil, err
 	}
