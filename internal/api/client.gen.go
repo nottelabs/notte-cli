@@ -2515,6 +2515,9 @@ type CreateShareRequest struct {
 	ExpiresInMinutes *int `json:"expires_in_minutes,omitempty"`
 }
 
+// CreateShareResponse defines model for CreateShareResponse.
+type CreateShareResponse map[string]interface{}
+
 // Credential defines model for Credential.
 type Credential struct {
 	Email    *string `json:"email,omitempty"`
@@ -3924,6 +3927,9 @@ type ListCredentialsResponse struct {
 	// Credentials URLs for which we hold credentials
 	Credentials []Credential `json:"credentials"`
 }
+
+// ListSharesResponse defines model for ListSharesResponse.
+type ListSharesResponse map[string]interface{}
 
 // LlmModel defines model for LlmModel.
 type LlmModel string
@@ -6045,6 +6051,9 @@ type SharedParamsWaitFor1 = string
 type SharedParams_WaitFor struct {
 	union json.RawMessage
 }
+
+// SharedSessionResponse defines model for SharedSessionResponse.
+type SharedSessionResponse map[string]interface{}
 
 // SitemapTarget defines model for SitemapTarget.
 type SitemapTarget struct {
@@ -38268,7 +38277,7 @@ func (r DeleteSecretResult) StatusCode() int {
 type SharedSessionResult struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
+	JSON200      *SharedSessionResponse
 	JSON422      *HTTPValidationError
 }
 
@@ -39050,7 +39059,7 @@ func (r SessionResumeResult) StatusCode() int {
 type ListSharesResult struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
+	JSON200      *ListSharesResponse
 	JSON422      *HTTPValidationError
 }
 
@@ -39073,7 +39082,7 @@ func (r ListSharesResult) StatusCode() int {
 type CreateShareResult struct {
 	Body         []byte
 	HTTPResponse *http.Response
-	JSON200      *map[string]interface{}
+	JSON200      *CreateShareResponse
 	JSON422      *HTTPValidationError
 }
 
@@ -45000,7 +45009,7 @@ func ParseSharedSessionResult(rsp *http.Response) (*SharedSessionResult, error) 
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
+		var dest SharedSessionResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -46125,7 +46134,7 @@ func ParseListSharesResult(rsp *http.Response) (*ListSharesResult, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
+		var dest ListSharesResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -46158,7 +46167,7 @@ func ParseCreateShareResult(rsp *http.Response) (*CreateShareResult, error) {
 
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest map[string]interface{}
+		var dest CreateShareResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
