@@ -4,6 +4,8 @@ package integration
 
 import (
 	"encoding/json"
+	"os"
+	"strings"
 	"testing"
 )
 
@@ -152,4 +154,44 @@ func TestErrorParsing_ValidationErrorContainsDetails(t *testing.T) {
 // parseJSON is a helper to parse JSON from string
 func parseJSON(s string, v interface{}) error {
 	return json.Unmarshal([]byte(s), v)
+}
+
+// TestErrorParsing_AdvancedStealthNotEnabled checks that a workspace without
+// Advanced Stealth gets the API's explanation as a plan limit, not as a
+// rejected key. It needs a key whose workspace lacks Advanced Stealth, so it
+// runs only when NOTTE_API_KEY_WITHOUT_ADVANCED_STEALTH is set.
+func TestErrorParsing_AdvancedStealthNotEnabled(t *testing.T) {
+	key := os.Getenv("NOTTE_API_KEY_WITHOUT_ADVANCED_STEALTH")
+	if key == "" {
+		t.Skip("NOTTE_API_KEY_WITHOUT_ADVANCED_STEALTH is not set")
+	}
+	t.Setenv("NOTTE_API_KEY", key)
+
+	result := runCLI(t, "sessions", "start", "--advanced-stealth")
+	if result.ExitCode == 0 {
+		var started struct {
+			SessionID string `json:"session_id"`
+		}
+		if err := json.Unmarshal([]byte(result.Stdout), &started); err == nil && started.SessionID != "" {
+			cleanupSession(t, started.SessionID)
+		}
+		t.Fatalf("the session started: the key's workspace has Advanced Stealth\nstdout: %s", result.Stdout)
+	}
+
+	// `go run` exits 1 whatever the CLI's own exit code, so check the JSON
+	// error's code, which names that exit code (unauthorized would be 3).
+	var errObj map[string]any
+	if err := json.NewDecoder(strings.NewReader(result.Stderr)).Decode(&errObj); err != nil {
+		t.Fatalf("stderr is not a JSON error: %v\n%s", err, result.Stderr)
+	}
+	if errObj["code"] != "plan_limit" {
+		t.Errorf("code = %v, want plan_limit", errObj["code"])
+	}
+	message, _ := errObj["error"].(string)
+	if !strings.Contains(message, "Advanced Stealth is not enabled for this workspace") {
+		t.Errorf("error = %q, want the API's explanation", message)
+	}
+	if strings.Contains(message, "authentication error") {
+		t.Errorf("error = %q, must not call it an authentication error", message)
+	}
 }
