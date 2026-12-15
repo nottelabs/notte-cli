@@ -390,3 +390,34 @@ func min(a, b int) int {
 	}
 	return b
 }
+
+func TestParseAPIError_AdvancedStealthRefusalIsAPlanLimit(t *testing.T) {
+	msg := "Advanced Stealth is not enabled for this workspace. Start the session without `advanced_stealth`, or request access."
+	resp := &http.Response{
+		StatusCode: http.StatusForbidden,
+		Header:     http.Header{"X-Error-Class": []string{"AdvancedStealthNotEnabledError"}},
+	}
+
+	err := ParseAPIError(resp, []byte(`{"detail": "`+msg+`", "status": 403}`))
+
+	planErr, ok := err.(*PlanLimitError)
+	if !ok {
+		t.Fatalf("expected *PlanLimitError, got %T: %v", err, err)
+	}
+	if planErr.StatusCode != http.StatusForbidden {
+		t.Errorf("StatusCode = %d, want 403", planErr.StatusCode)
+	}
+	if got := err.Error(); got != msg {
+		t.Errorf("Error() = %q, want the API message as is %q", got, msg)
+	}
+	if IsRetryable(err) {
+		t.Error("a refused Advanced Stealth start must not be retryable")
+	}
+}
+
+func TestParseAPIError_403WithoutClassIsStillAnAuthError(t *testing.T) {
+	resp := &http.Response{StatusCode: http.StatusForbidden, Header: http.Header{}}
+	if _, ok := ParseAPIError(resp, []byte(`{"detail": "Forbidden"}`)).(*AuthError); !ok {
+		t.Fatal("a 403 without a known class must stay an *AuthError")
+	}
+}

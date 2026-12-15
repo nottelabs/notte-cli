@@ -64,6 +64,12 @@ func ParseAPIError(resp *http.Response, body []byte) error {
 		message = string(body)
 	}
 
+	// A workspace refused Advanced Stealth is not a key problem: the API's
+	// message names the flag and how to proceed, so report it as a plan limit.
+	if resp.StatusCode == http.StatusForbidden && resp.Header.Get(errorClassHeader) == errorClassAdvancedStealth {
+		return &PlanLimitError{Message: SanitizeMessage(message), StatusCode: resp.StatusCode}
+	}
+
 	// Handle auth-specific status codes with detailed messages
 	switch resp.StatusCode {
 	case http.StatusUnauthorized:
@@ -170,6 +176,7 @@ const (
 	errorClassHeader            = "X-Error-Class"
 	errorClassMaxActiveResource = "NotteApiMaxActiveResourcesError"
 	errorClassWorkspaceCapacity = "WorkspaceCapacityError"
+	errorClassAdvancedStealth   = "AdvancedStealthNotEnabledError"
 )
 
 // parseTooManyRequests tells a plan limit, which no retry fixes, from a
