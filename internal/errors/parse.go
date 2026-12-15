@@ -64,6 +64,12 @@ func ParseAPIError(resp *http.Response, body []byte) error {
 		message = string(body)
 	}
 
+	// An exhausted credit balance (402, or 401 from older API releases) is
+	// not a key problem: report it as a plan limit with the API's message.
+	if resp.Header.Get(errorClassHeader) == errorClassPlanLimitExceeded {
+		return &PlanLimitError{Message: SanitizeMessage(message), StatusCode: resp.StatusCode}
+	}
+
 	// A workspace refused Advanced Stealth is not a key problem: the API's
 	// message names the flag and how to proceed, so report it as a plan limit.
 	if resp.StatusCode == http.StatusForbidden && resp.Header.Get(errorClassHeader) == errorClassAdvancedStealth {
@@ -177,6 +183,7 @@ const (
 	errorClassMaxActiveResource = "NotteApiMaxActiveResourcesError"
 	errorClassWorkspaceCapacity = "WorkspaceCapacityError"
 	errorClassAdvancedStealth   = "AdvancedStealthNotEnabledError"
+	errorClassPlanLimitExceeded = "NotteApiPlanLimitExceededError"
 )
 
 // parseTooManyRequests tells a plan limit, which no retry fixes, from a
