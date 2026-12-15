@@ -5076,7 +5076,7 @@ type PlaywrightStorageItem struct {
 
 // PlaywrightStorageOrigin One entry of `origins` in Playwright's `context.storage_state()` export.
 type PlaywrightStorageOrigin struct {
-	// IndexedDB Accepted but not imported: this endpoint does not import IndexedDB. Origins that carried any are listed in the response's indexed_db_origins_not_imported.
+	// IndexedDB The origin's IndexedDB, from storage_state(indexed_db=True). Each database is stored in the profile and replaces what the profile stored for that origin. Only values that can be written as JSON are kept: a record holding a Date, a Blob, a typed array, a Map, a Set or a CryptoKey is left out, and so is a database whose saved JSON passes 1 MiB or that keeps no record. Origins of which anything was left out are listed in the response's indexed_db_origins_not_imported.
 	IndexedDB    *[]interface{}          `json:"indexedDB,omitempty"`
 	LocalStorage []PlaywrightStorageItem `json:"localStorage"`
 	Origin       string                  `json:"origin"`
@@ -5186,6 +5186,21 @@ type ProfileDeleteResponse struct {
 type ProfileDuplicateRequest struct {
 	// Name Optional name for the duplicate; defaults to the source profile name
 	Name *string `json:"name,omitempty"`
+}
+
+// ProfileIndexedDbRule defines model for ProfileIndexedDbRule.
+type ProfileIndexedDbRule struct {
+	// Database The IndexedDB database name, exactly as the site opens it with `indexedDB.open`.
+	Database string `json:"database"`
+
+	// Keys The keys of the records to keep in those stores, each an exact string (not a pattern). Records with other keys, or with a key that is not a string, are left out. Omit it to keep every record. At most 64.
+	Keys *[]string `json:"keys,omitempty"`
+
+	// Origin The site's origin, as the browser shows it in `location.origin`: `https://app.example.com`, with a port only when it is not the default. No path, query or credentials.
+	Origin string `json:"origin"`
+
+	// Stores The object stores of the database to keep. Omit it to keep every store. At most 16.
+	Stores *[]string `json:"stores,omitempty"`
 }
 
 // ProfileNotteProxy defines model for ProfileNotteProxy.
@@ -5306,7 +5321,7 @@ type ProfileStateImportRequestStorageScope string
 type ProfileStateImportResponse struct {
 	CookiesCount int `json:"cookies_count"`
 
-	// IndexedDbOriginsNotImported Origins whose IndexedDB data in a Playwright export was not imported: this endpoint imports cookies, localStorage and sessionStorage only.
+	// IndexedDbOriginsNotImported Origins whose IndexedDB data in a Playwright export was not imported whole: a database or a record left out because it is not JSON or is too large (see origins). The rest of their IndexedDB was imported.
 	IndexedDbOriginsNotImported *[]string `json:"indexed_db_origins_not_imported,omitempty"`
 	LocalStorageOrigins         int       `json:"local_storage_origins"`
 	SessionStorageOrigins       int       `json:"session_storage_origins"`
@@ -5884,6 +5899,9 @@ type SessionProfile struct {
 	// Id Profile ID to use for this session
 	Id string `json:"id"`
 
+	// IndexedDb IndexedDB databases to save into the profile, on top of the ones Notte saves by default, for sites that keep their sign-in in IndexedDB. Each entry names an origin and a database, and can narrow it to some stores and to the records of exact string keys. Only values that can be written as JSON are saved: a record holding a Blob, a Date, a `CryptoKey` or another non-JSON value is left out, and a database whose saved JSON passes 1 MiB is not saved. A saved database is written back when a session loads the profile, before the site's own code runs. At most 16 entries. Needs `persist: true`.
+	IndexedDb *[]ProfileIndexedDbRule `json:"indexed_db,omitempty"`
+
 	// Persist Whether to save browser state to profile on session close
 	Persist *bool `json:"persist,omitempty"`
 }
@@ -5896,6 +5914,9 @@ type SessionProfilePreviewResponse struct {
 
 // SessionProfileSaveRequest defines model for SessionProfileSaveRequest.
 type SessionProfileSaveRequest struct {
+	// IndexedDb IndexedDB databases to save into the profile, on top of the ones Notte saves by default, for sites that keep their sign-in in IndexedDB. Each entry names an origin and a database, and can narrow it to some stores and to the records of exact string keys. Only values that can be written as JSON are saved: a record holding a Blob, a Date, a `CryptoKey` or another non-JSON value is left out, and a database whose saved JSON passes 1 MiB is not saved. A saved database is written back when a session loads the profile, before the site's own code runs. At most 16 entries. Omit it to use the `profile.indexed_db` the session was started with, if any.
+	IndexedDb *[]ProfileIndexedDbRule `json:"indexed_db,omitempty"`
+
 	// Name Create a new profile with this name and save into it. Mutually exclusive with profile_id.
 	Name *string `json:"name,omitempty"`
 
