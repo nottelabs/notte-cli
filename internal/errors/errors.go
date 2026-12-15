@@ -81,7 +81,7 @@ func pluralize(n int, unit string) string {
 }
 
 // PlanLimitError is a refusal because the account's plan allows no more of a
-// resource, such as active sessions or vaults. Retrying does not help until
+// resource, such as active sessions or vaults, or its credits are used up. Retrying does not help until
 // something is closed or the plan changes, so it carries no retry time.
 type PlanLimitError struct {
 	Message    string // The API's message, which says what to close or upgrade

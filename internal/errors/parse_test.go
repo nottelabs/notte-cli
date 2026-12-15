@@ -421,3 +421,37 @@ func TestParseAPIError_403WithoutClassIsStillAnAuthError(t *testing.T) {
 		t.Fatal("a 403 without a known class must stay an *AuthError")
 	}
 }
+
+func TestParseAPIError_OutOfCreditsIsAPlanLimit(t *testing.T) {
+	msg := "Free plan limit exceeded: this workspace has no credits left. Buy credits or upgrade your plan to continue."
+	// 402 today; 401 from API releases before the status changed.
+	for _, status := range []int{402, 401} {
+		resp := &http.Response{
+			StatusCode: status,
+			Header:     http.Header{"X-Error-Class": []string{"NotteApiPlanLimitExceededError"}},
+		}
+
+		err := ParseAPIError(resp, []byte(`{"detail": "`+msg+`"}`))
+
+		planErr, ok := err.(*PlanLimitError)
+		if !ok {
+			t.Fatalf("%d: expected *PlanLimitError, got %T", status, err)
+		}
+		if planErr.StatusCode != status {
+			t.Errorf("StatusCode = %d, want %d", planErr.StatusCode, status)
+		}
+		if got := err.Error(); got != msg {
+			t.Errorf("%d: Error() = %q, want the API message as is %q", status, got, msg)
+		}
+		if IsRetryable(err) {
+			t.Errorf("%d: an out-of-credits refusal must not be retryable", status)
+		}
+	}
+}
+
+func TestParseAPIError_401WithoutClassIsStillAnAuthError(t *testing.T) {
+	resp := &http.Response{StatusCode: 401, Header: http.Header{}}
+	if _, ok := ParseAPIError(resp, []byte(`{"detail": "Token sk-notte-abcd... is invalid"}`)).(*AuthError); !ok {
+		t.Fatal("a rejected key must stay an *AuthError")
+	}
+}
