@@ -485,6 +485,14 @@ const (
 	ConnectLinkContextStatusSubmitted ConnectLinkContextStatus = "submitted"
 )
 
+// Defines values for ConnectLinkCreateRequestTwoFaMethod.
+const (
+	Email       ConnectLinkCreateRequestTwoFaMethod = "email"
+	LessThannil ConnectLinkCreateRequestTwoFaMethod = "<nil>"
+	Sms         ConnectLinkCreateRequestTwoFaMethod = "sms"
+	Totp        ConnectLinkCreateRequestTwoFaMethod = "totp"
+)
+
 // Defines values for ConnectLinkMailboxConnectRequestProvider.
 const (
 	ConnectLinkMailboxConnectRequestProviderGmail   ConnectLinkMailboxConnectRequestProvider = "gmail"
@@ -2398,11 +2406,14 @@ type ConnectLinkCreateRequest struct {
 	TtlSeconds *int `json:"ttl_seconds,omitempty"`
 
 	// TwoFaMethod Second factor this connection will use. Required when the connector supports more than one, because the choice decides whether a mailbox is needed.
-	TwoFaMethod *string `json:"two_fa_method,omitempty"`
+	TwoFaMethod *ConnectLinkCreateRequestTwoFaMethod `json:"two_fa_method,omitempty"`
 
 	// WebhookUrl Receives the signed completion callback. See the connect-link webhook docs.
 	WebhookUrl *string `json:"webhook_url,omitempty"`
 }
+
+// ConnectLinkCreateRequestTwoFaMethod Second factor this connection will use. Required when the connector supports more than one, because the choice decides whether a mailbox is needed.
+type ConnectLinkCreateRequestTwoFaMethod string
 
 // ConnectLinkCreateResponse defines model for ConnectLinkCreateResponse.
 type ConnectLinkCreateResponse struct {
