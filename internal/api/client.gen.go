@@ -1805,6 +1805,12 @@ type AuditEventListResponse struct {
 // BaseModel defines model for BaseModel.
 type BaseModel = map[string]interface{}
 
+// BodyExtensionUploadExtensionsPost defines model for Body_extension_upload_extensions_post.
+type BodyExtensionUploadExtensionsPost struct {
+	// File The extension: a .zip of its folder (manifest.json at the root) or a .crx file. At most 20 MiB, 100 MiB unpacked and 5000 files.
+	File openapi_types.File `json:"file"`
+}
+
 // BodyFunctionCreateFunctionsPost defines model for Body_function_create_functions_post.
 type BodyFunctionCreateFunctionsPost struct {
 	Description *string `json:"description,omitempty"`
@@ -2101,6 +2107,39 @@ type BrandTimeout struct {
 
 // BrandTimeoutBehavior defines model for BrandTimeout.Behavior.
 type BrandTimeoutBehavior string
+
+// BrowserExtension A Chrome extension uploaded to the workspace.
+type BrowserExtension struct {
+	// ChromeExtensionId The ID Chrome gives the extension in a Notte browser: from the manifest's key when it has one, otherwise one Notte assigns.
+	ChromeExtensionId string       `json:"chrome_extension_id"`
+	CreatedAt         FlexibleTime `json:"created_at"`
+
+	// HostPermissions The manifest's host permissions.
+	HostPermissions []string `json:"host_permissions"`
+
+	// Id The extension's id in Notte.
+	Id openapi_types.UUID `json:"id"`
+
+	// Name The manifest's name.
+	Name string `json:"name"`
+
+	// Permissions The manifest's permissions.
+	Permissions []string `json:"permissions"`
+
+	// Sha256 SHA-256 of the stored archive, which Notte repacks from the upload.
+	Sha256 string `json:"sha256"`
+
+	// SizeBytes Size of the stored archive in bytes.
+	SizeBytes int `json:"size_bytes"`
+
+	// Version The manifest's version.
+	Version string `json:"version"`
+}
+
+// BrowserExtensionListResponse defines model for BrowserExtensionListResponse.
+type BrowserExtensionListResponse struct {
+	Items []BrowserExtension `json:"items"`
+}
 
 // ButtonStyle defines model for ButtonStyle.
 type ButtonStyle struct {
@@ -7113,6 +7152,30 @@ type YoutubeEndpointParams struct {
 	XNotteSdkVersion      *string `json:"x-notte-sdk-version,omitempty"`
 }
 
+// ExtensionListParams defines parameters for ExtensionList.
+type ExtensionListParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// ExtensionUploadParams defines parameters for ExtensionUpload.
+type ExtensionUploadParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// ExtensionDeleteParams defines parameters for ExtensionDelete.
+type ExtensionDeleteParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// ExtensionGetParams defines parameters for ExtensionGet.
+type ExtensionGetParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
 // ListFunctionsParams defines parameters for ListFunctions.
 type ListFunctionsParams struct {
 	// Page Page number
@@ -8101,6 +8164,9 @@ type RetryJSONRequestBody = RetryDelivery
 
 // YoutubeEndpointJSONRequestBody defines body for YoutubeEndpoint for application/json ContentType.
 type YoutubeEndpointJSONRequestBody = YouTubeExtractRequest
+
+// ExtensionUploadMultipartRequestBody defines body for ExtensionUpload for multipart/form-data ContentType.
+type ExtensionUploadMultipartRequestBody = BodyExtensionUploadExtensionsPost
 
 // FunctionCreateMultipartRequestBody defines body for FunctionCreate for multipart/form-data ContentType.
 type FunctionCreateMultipartRequestBody = BodyFunctionCreateFunctionsPost
@@ -17980,6 +18046,18 @@ type ClientInterface interface {
 
 	YoutubeEndpoint(ctx context.Context, params *YoutubeEndpointParams, body YoutubeEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ExtensionList request
+	ExtensionList(ctx context.Context, params *ExtensionListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExtensionUploadWithBody request with any body
+	ExtensionUploadWithBody(ctx context.Context, params *ExtensionUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExtensionDelete request
+	ExtensionDelete(ctx context.Context, extensionId string, params *ExtensionDeleteParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ExtensionGet request
+	ExtensionGet(ctx context.Context, extensionId string, params *ExtensionGetParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// ListFunctions request
 	ListFunctions(ctx context.Context, params *ListFunctionsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -19064,6 +19142,54 @@ func (c *Client) YoutubeEndpointWithBody(ctx context.Context, params *YoutubeEnd
 
 func (c *Client) YoutubeEndpoint(ctx context.Context, params *YoutubeEndpointParams, body YoutubeEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewYoutubeEndpointRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ExtensionList(ctx context.Context, params *ExtensionListParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExtensionListRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ExtensionUploadWithBody(ctx context.Context, params *ExtensionUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExtensionUploadRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ExtensionDelete(ctx context.Context, extensionId string, params *ExtensionDeleteParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExtensionDeleteRequest(c.Server, extensionId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ExtensionGet(ctx context.Context, extensionId string, params *ExtensionGetParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewExtensionGetRequest(c.Server, extensionId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -25688,6 +25814,234 @@ func NewYoutubeEndpointRequestWithBody(server string, params *YoutubeEndpointPar
 			}
 
 			req.Header.Set("x-notte-sdk-version", headerParam4)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewExtensionListRequest generates requests for ExtensionList
+func NewExtensionListRequest(server string, params *ExtensionListParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/extensions")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewExtensionUploadRequestWithBody generates requests for ExtensionUpload with any type of body
+func NewExtensionUploadRequestWithBody(server string, params *ExtensionUploadParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/extensions")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewExtensionDeleteRequest generates requests for ExtensionDelete
+func NewExtensionDeleteRequest(server string, extensionId string, params *ExtensionDeleteParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "extension_id", runtime.ParamLocationPath, extensionId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/extensions/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewExtensionGetRequest generates requests for ExtensionGet
+func NewExtensionGetRequest(server string, extensionId string, params *ExtensionGetParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "extension_id", runtime.ParamLocationPath, extensionId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/extensions/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
 		}
 
 	}
@@ -35277,6 +35631,18 @@ type ClientWithResponsesInterface interface {
 
 	YoutubeEndpointWithResponse(ctx context.Context, params *YoutubeEndpointParams, body YoutubeEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*YoutubeEndpointResult, error)
 
+	// ExtensionListWithResponse request
+	ExtensionListWithResponse(ctx context.Context, params *ExtensionListParams, reqEditors ...RequestEditorFn) (*ExtensionListResult, error)
+
+	// ExtensionUploadWithBodyWithResponse request with any body
+	ExtensionUploadWithBodyWithResponse(ctx context.Context, params *ExtensionUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExtensionUploadResult, error)
+
+	// ExtensionDeleteWithResponse request
+	ExtensionDeleteWithResponse(ctx context.Context, extensionId string, params *ExtensionDeleteParams, reqEditors ...RequestEditorFn) (*ExtensionDeleteResult, error)
+
+	// ExtensionGetWithResponse request
+	ExtensionGetWithResponse(ctx context.Context, extensionId string, params *ExtensionGetParams, reqEditors ...RequestEditorFn) (*ExtensionGetResult, error)
+
 	// ListFunctionsWithResponse request
 	ListFunctionsWithResponse(ctx context.Context, params *ListFunctionsParams, reqEditors ...RequestEditorFn) (*ListFunctionsResult, error)
 
@@ -36647,6 +37013,97 @@ func (r YoutubeEndpointResult) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r YoutubeEndpointResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ExtensionListResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *BrowserExtensionListResponse
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ExtensionListResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ExtensionListResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ExtensionUploadResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *BrowserExtension
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ExtensionUploadResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ExtensionUploadResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ExtensionDeleteResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ExtensionDeleteResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ExtensionDeleteResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ExtensionGetResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *BrowserExtension
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ExtensionGetResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ExtensionGetResult) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -39898,6 +40355,42 @@ func (c *ClientWithResponses) YoutubeEndpointWithResponse(ctx context.Context, p
 	return ParseYoutubeEndpointResult(rsp)
 }
 
+// ExtensionListWithResponse request returning *ExtensionListResult
+func (c *ClientWithResponses) ExtensionListWithResponse(ctx context.Context, params *ExtensionListParams, reqEditors ...RequestEditorFn) (*ExtensionListResult, error) {
+	rsp, err := c.ExtensionList(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExtensionListResult(rsp)
+}
+
+// ExtensionUploadWithBodyWithResponse request with arbitrary body returning *ExtensionUploadResult
+func (c *ClientWithResponses) ExtensionUploadWithBodyWithResponse(ctx context.Context, params *ExtensionUploadParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ExtensionUploadResult, error) {
+	rsp, err := c.ExtensionUploadWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExtensionUploadResult(rsp)
+}
+
+// ExtensionDeleteWithResponse request returning *ExtensionDeleteResult
+func (c *ClientWithResponses) ExtensionDeleteWithResponse(ctx context.Context, extensionId string, params *ExtensionDeleteParams, reqEditors ...RequestEditorFn) (*ExtensionDeleteResult, error) {
+	rsp, err := c.ExtensionDelete(ctx, extensionId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExtensionDeleteResult(rsp)
+}
+
+// ExtensionGetWithResponse request returning *ExtensionGetResult
+func (c *ClientWithResponses) ExtensionGetWithResponse(ctx context.Context, extensionId string, params *ExtensionGetParams, reqEditors ...RequestEditorFn) (*ExtensionGetResult, error) {
+	rsp, err := c.ExtensionGet(ctx, extensionId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseExtensionGetResult(rsp)
+}
+
 // ListFunctionsWithResponse request returning *ListFunctionsResult
 func (c *ClientWithResponses) ListFunctionsWithResponse(ctx context.Context, params *ListFunctionsParams, reqEditors ...RequestEditorFn) (*ListFunctionsResult, error) {
 	rsp, err := c.ListFunctions(ctx, params, reqEditors...)
@@ -42652,6 +43145,131 @@ func ParseYoutubeEndpointResult(rsp *http.Response) (*YoutubeEndpointResult, err
 	switch {
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
 		var dest YouTubeResult
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseExtensionListResult parses an HTTP response from a ExtensionListWithResponse call
+func ParseExtensionListResult(rsp *http.Response) (*ExtensionListResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ExtensionListResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrowserExtensionListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseExtensionUploadResult parses an HTTP response from a ExtensionUploadWithResponse call
+func ParseExtensionUploadResult(rsp *http.Response) (*ExtensionUploadResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ExtensionUploadResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrowserExtension
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseExtensionDeleteResult parses an HTTP response from a ExtensionDeleteWithResponse call
+func ParseExtensionDeleteResult(rsp *http.Response) (*ExtensionDeleteResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ExtensionDeleteResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseExtensionGetResult parses an HTTP response from a ExtensionGetWithResponse call
+func ParseExtensionGetResult(rsp *http.Response) (*ExtensionGetResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ExtensionGetResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest BrowserExtension
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
