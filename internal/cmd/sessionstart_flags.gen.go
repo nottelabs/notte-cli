@@ -52,10 +52,6 @@ var (
 	// Reusable launch preset revision from POST /launch-presets/recommend. Explicit request and saved profile settings take precedence. Does not navigate or restrict the session. During the pilot, starting with a preset returns 403 in production.
 	SessionStartPresetId string
 
-	// Flattened: profile object
-	SessionStartProfileId      string
-	SessionStartProfilePersist bool
-
 	// Save session replay. False permanently disables saved replay; Live View remains available.
 	SessionStartRecordSession bool
 
@@ -100,9 +96,6 @@ func RegisterSessionStartFlags(cmd *cobra.Command) {
 	cmd.Flags().IntVar(&SessionStartMaxDurationMinutes, "max-duration-minutes", 0, "Maximum session lifetime in minutes (absolute maximum, not affected by activity). (API default: 15)")
 	cmd.Flags().StringVar(&SessionStartOs, "os", "", "The operating system the session's browser presents: windows, macos or android. `android` starts an Android phone session: mobile viewport, touch and Android user agent, with the viewport taken from the device. When unset, each session gets windows or macos at random among those the environment offers.")
 	cmd.Flags().StringVar(&SessionStartPresetId, "preset-id", "", "Reusable launch preset revision from POST /launch-presets/recommend. Explicit request and saved profile settings take precedence. Does not navigate or restrict the session. During the pilot, starting with a preset returns 403 in production.")
-	// profile (flattened object)
-	cmd.Flags().StringVar(&SessionStartProfileId, "profile-id", "", "Profile ID to use for this session")
-	cmd.Flags().BoolVar(&SessionStartProfilePersist, "profile-persist", false, "Whether to save browser state to profile on session close (API default: false)")
 	cmd.Flags().BoolVar(&SessionStartRecordSession, "record-session", false, "Save session replay. False permanently disables saved replay; Live View remains available. (API default: true)")
 	cmd.Flags().StringVar(&SessionStartScreenshotType, "screenshot-type", "", "Ignored since notte 1.10: screenshots are returned without highlighting. (API default: last_action) (raw, full, last_action)")
 	cmd.Flags().BoolVar(&SessionStartSolveCaptchas, "solve-captchas", false, "Whether to try to automatically solve captchas (API default: true)")
@@ -177,22 +170,6 @@ func BuildSessionStartRequest(cmd *cobra.Command) (*api.ApiSessionStartRequest, 
 
 	if SessionStartPresetId != "" {
 		body.PresetId = &SessionStartPresetId
-	}
-
-	// profile: validate required fields when optional fields are provided
-	if (cmd.Flags().Changed("profile-persist")) && !(SessionStartProfileId != "") {
-		return nil, fmt.Errorf("profile requires --profile-id to be set")
-	}
-
-	// profile (flattened) - only set if required fields are provided
-	if SessionStartProfileId != "" {
-		profile := api.SessionProfile{
-			Id: SessionStartProfileId,
-		}
-		if cmd.Flags().Changed("profile-persist") {
-			profile.Persist = &SessionStartProfilePersist
-		}
-		body.Profile = &profile
 	}
 
 	if cmd.Flags().Changed("record-session") && !SessionStartRecordSession {
