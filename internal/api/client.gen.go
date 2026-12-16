@@ -37,6 +37,12 @@ const (
 	AgentStatusClosed AgentStatus = "closed"
 )
 
+// Defines values for ApiSessionStartRequestBrowserSize.
+const (
+	ApiSessionStartRequestBrowserSizeLarge    ApiSessionStartRequestBrowserSize = "large"
+	ApiSessionStartRequestBrowserSizeStandard ApiSessionStartRequestBrowserSize = "standard"
+)
+
 // Defines values for ApiSessionStartRequestBrowserType0.
 const (
 	ApiSessionStartRequestBrowserType0Chrome        ApiSessionStartRequestBrowserType0 = "chrome"
@@ -665,8 +671,8 @@ const (
 
 // Defines values for FunctionWithLinkResponseDefaultRuntime.
 const (
-	Extended FunctionWithLinkResponseDefaultRuntime = "extended"
-	Standard FunctionWithLinkResponseDefaultRuntime = "standard"
+	FunctionWithLinkResponseDefaultRuntimeExtended FunctionWithLinkResponseDefaultRuntime = "extended"
+	FunctionWithLinkResponseDefaultRuntimeStandard FunctionWithLinkResponseDefaultRuntime = "standard"
 )
 
 // Defines values for FunctionWithLinkResponseSdkGeneration.
@@ -1237,6 +1243,12 @@ const (
 	SessionPageDocumentRequestTimeoutBehaviorReturnPartial SessionPageDocumentRequestTimeoutBehavior = "return-partial"
 )
 
+// Defines values for SessionResponseBrowserSize.
+const (
+	Large    SessionResponseBrowserSize = "large"
+	Standard SessionResponseBrowserSize = "standard"
+)
+
 // Defines values for SessionResponseBrowserType.
 const (
 	SessionResponseBrowserTypeChrome        SessionResponseBrowserType = "chrome"
@@ -1651,6 +1663,9 @@ type ApiSessionStartRequest struct {
 	// BlockAds Block ads and trackers in managed browsers using Basic filtering. Set false to disable. Does not configure externally supplied CDP browsers.
 	BlockAds *bool `json:"block_ads,omitempty"`
 
+	// BrowserSize The browser's size. `standard` (default), or `large`: twice the memory (6 GiB) with the same CPU, billed at twice the browser rate. Available to approved workspaces.
+	BrowserSize *ApiSessionStartRequestBrowserSize `json:"browser_size,omitempty"`
+
 	// BrowserType The browser type to use. Supported values are chromium, chrome and chrome-nitro. chrome-nitro creates a managed Chrome Nitro session. chrome-nightly and chrome-turbo are legacy aliases for chrome.
 	BrowserType *ApiSessionStartRequest_BrowserType `json:"browser_type,omitempty"`
 
@@ -1719,6 +1734,9 @@ type ApiSessionStartRequest struct {
 	// WebBotAuth Whether to use web bot authentication.
 	WebBotAuth *bool `json:"web_bot_auth,omitempty"`
 }
+
+// ApiSessionStartRequestBrowserSize The browser's size. `standard` (default), or `large`: twice the memory (6 GiB) with the same CPU, billed at twice the browser rate. Available to approved workspaces.
+type ApiSessionStartRequestBrowserSize string
 
 // ApiSessionStartRequestBrowserType0 defines model for ApiSessionStartRequest.BrowserType.0.
 type ApiSessionStartRequestBrowserType0 string
@@ -5930,7 +5948,10 @@ type SessionProfileSaveRequest struct {
 // SessionResponse defines model for SessionResponse.
 type SessionResponse struct {
 	// AuthIds Managed Auth connection IDs attached to this session.
-	AuthIds     *[]string                   `json:"auth_ids,omitempty"`
+	AuthIds *[]string `json:"auth_ids,omitempty"`
+
+	// BrowserSize The session's browser size (`browser_size` on POST /sessions/start). Only present for a `large` browser.
+	BrowserSize *SessionResponseBrowserSize `json:"browser_size,omitempty"`
 	BrowserType *SessionResponseBrowserType `json:"browser_type,omitempty"`
 
 	// CdpUrl The URL to connect to the CDP server.
@@ -6022,6 +6043,9 @@ type SessionResponse struct {
 	WebBotAuth           *bool                  `json:"web_bot_auth,omitempty"`
 	AdditionalProperties map[string]interface{} `json:"-"`
 }
+
+// SessionResponseBrowserSize The session's browser size (`browser_size` on POST /sessions/start). Only present for a `large` browser.
+type SessionResponseBrowserSize string
 
 // SessionResponseBrowserType defines model for SessionResponse.BrowserType.
 type SessionResponseBrowserType string
@@ -8471,6 +8495,14 @@ func (a *SessionResponse) UnmarshalJSON(b []byte) error {
 		delete(object, "auth_ids")
 	}
 
+	if raw, found := object["browser_size"]; found {
+		err = json.Unmarshal(raw, &a.BrowserSize)
+		if err != nil {
+			return fmt.Errorf("error reading 'browser_size': %w", err)
+		}
+		delete(object, "browser_size")
+	}
+
 	if raw, found := object["browser_type"]; found {
 		err = json.Unmarshal(raw, &a.BrowserType)
 		if err != nil {
@@ -8750,6 +8782,13 @@ func (a SessionResponse) MarshalJSON() ([]byte, error) {
 		object["auth_ids"], err = json.Marshal(a.AuthIds)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'auth_ids': %w", err)
+		}
+	}
+
+	if a.BrowserSize != nil {
+		object["browser_size"], err = json.Marshal(a.BrowserSize)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'browser_size': %w", err)
 		}
 	}
 
