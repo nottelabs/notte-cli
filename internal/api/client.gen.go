@@ -1663,6 +1663,9 @@ type ApiSessionStartRequest struct {
 	// DialogPolicy Who answers JavaScript dialogs (alert, confirm, prompt, beforeunload). `auto` (default): Notte answers them, dismissing alert, confirm and prompt and accepting beforeunload. `client`: Notte leaves them for your CDP client to accept or dismiss, and dismisses one nobody answers within 10 seconds.
 	DialogPolicy *ApiSessionStartRequestDialogPolicy `json:"dialog_policy,omitempty"`
 
+	// Extensions IDs of the workspace's uploaded Chrome extensions (POST /extensions) to load into the session's browser, at most 5. Available to approved workspaces.
+	Extensions *[]string `json:"extensions,omitempty"`
+
 	// ExtraHttpHeaders Extra HTTP headers to be sent with every request.
 	ExtraHttpHeaders *map[string]interface{} `json:"extra_http_headers,omitempty"`
 
