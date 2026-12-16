@@ -37,6 +37,9 @@ var (
 	// Who answers JavaScript dialogs (alert, confirm, prompt, beforeunload). `auto` (default): Notte answers them, dismissing alert, confirm and prompt and accepting beforeunload. `client`: Notte leaves them for your CDP client to accept or dismiss, and dismisses one nobody answers within 10 seconds.
 	SessionStartDialogPolicy string
 
+	// IDs of the workspace's uploaded Chrome extensions (POST /extensions) to load into the session's browser, at most 5. Available to approved workspaces.
+	SessionStartExtensions []string
+
 	// Idle timeout in minutes. Session closes after this period of inactivity (resets on each operation).
 	SessionStartIdleTimeoutMinutes int
 
@@ -91,6 +94,7 @@ func RegisterSessionStartFlags(cmd *cobra.Command) {
 	cmd.Flags().StringSliceVar(&SessionStartChromeArgs, "chrome-args", []string{}, "Overwrite the chrome instance arguments (repeatable)")
 	cmd.Flags().BoolVar(&SessionStartDemonstrate, "demonstrate", false, "Whether to enable the Notte recorder extension for this session. The extension is installed but remains inactive when this is false. (API default: false)")
 	cmd.Flags().StringVar(&SessionStartDialogPolicy, "dialog-policy", "", "Who answers JavaScript dialogs (alert, confirm, prompt, beforeunload). `auto` (default): Notte answers them, dismissing alert, confirm and prompt and accepting beforeunload. `client`: Notte leaves them for your CDP client to accept or dismiss, and dismisses one nobody answers within 10 seconds. (API default: auto) (auto, client)")
+	cmd.Flags().StringSliceVar(&SessionStartExtensions, "extensions", []string{}, "IDs of the workspace's uploaded Chrome extensions (POST /extensions) to load into the session's browser, at most 5. Available to approved workspaces. (repeatable)")
 	cmd.Flags().IntVar(&SessionStartIdleTimeoutMinutes, "idle-timeout-minutes", 0, "Idle timeout in minutes. Session closes after this period of inactivity (resets on each operation). (API default: 3)")
 	cmd.Flags().BoolVar(&SessionStartLogSession, "log-session", false, "Save browser session logs. False permanently disables saved logs, without disabling metering. (API default: true)")
 	cmd.Flags().IntVar(&SessionStartMaxDurationMinutes, "max-duration-minutes", 0, "Maximum session lifetime in minutes (absolute maximum, not affected by activity). (API default: 15)")
@@ -150,6 +154,10 @@ func BuildSessionStartRequest(cmd *cobra.Command) (*api.ApiSessionStartRequest, 
 	if SessionStartDialogPolicy != "" {
 		val := api.ApiSessionStartRequestDialogPolicy(SessionStartDialogPolicy)
 		body.DialogPolicy = &val
+	}
+
+	if len(SessionStartExtensions) > 0 {
+		body.Extensions = &SessionStartExtensions
 	}
 
 	if SessionStartIdleTimeoutMinutes > 0 {
