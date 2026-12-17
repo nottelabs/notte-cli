@@ -4951,12 +4951,6 @@ type PeopleTimeout struct {
 // PeopleTimeoutBehavior defines model for PeopleTimeout.Behavior.
 type PeopleTimeoutBehavior string
 
-// PerformAction defines model for PerformAction.
-type PerformAction struct {
-	Action string `json:"action"`
-	Do     string `json:"do"`
-}
-
 // Person defines model for Person.
 type Person struct {
 	AvatarUrl         *string                 `json:"avatar_url,omitempty"`
@@ -15555,34 +15549,6 @@ func (t *PageTarget_Actions_Item) MergeNotteApiDataApisMonitorsModelsWaitAction(
 	return err
 }
 
-// AsPerformAction returns the union data inside the PageTarget_Actions_Item as a PerformAction
-func (t PageTarget_Actions_Item) AsPerformAction() (PerformAction, error) {
-	var body PerformAction
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPerformAction overwrites any union data inside the PageTarget_Actions_Item as the provided PerformAction
-func (t *PageTarget_Actions_Item) FromPerformAction(v PerformAction) error {
-	v.Do = "perform"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePerformAction performs a merge with any union data inside the PageTarget_Actions_Item, using the provided PerformAction
-func (t *PageTarget_Actions_Item) MergePerformAction(v PerformAction) error {
-	v.Do = "perform"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
 // AsScrollAction returns the union data inside the PageTarget_Actions_Item as a ScrollAction
 func (t PageTarget_Actions_Item) AsScrollAction() (ScrollAction, error) {
 	var body ScrollAction
@@ -15625,8 +15591,6 @@ func (t PageTarget_Actions_Item) ValueByDiscriminator() (interface{}, error) {
 		return nil, err
 	}
 	switch discriminator {
-	case "perform":
-		return t.AsPerformAction()
 	case "scroll":
 		return t.AsScrollAction()
 	case "wait":
@@ -16197,34 +16161,6 @@ func (t *SharedParams_Actions_Item) MergeNotteApiDataApisMonitorsModelsWaitActio
 	return err
 }
 
-// AsPerformAction returns the union data inside the SharedParams_Actions_Item as a PerformAction
-func (t SharedParams_Actions_Item) AsPerformAction() (PerformAction, error) {
-	var body PerformAction
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromPerformAction overwrites any union data inside the SharedParams_Actions_Item as the provided PerformAction
-func (t *SharedParams_Actions_Item) FromPerformAction(v PerformAction) error {
-	v.Do = "perform"
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergePerformAction performs a merge with any union data inside the SharedParams_Actions_Item, using the provided PerformAction
-func (t *SharedParams_Actions_Item) MergePerformAction(v PerformAction) error {
-	v.Do = "perform"
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
 // AsScrollAction returns the union data inside the SharedParams_Actions_Item as a ScrollAction
 func (t SharedParams_Actions_Item) AsScrollAction() (ScrollAction, error) {
 	var body ScrollAction
@@ -16267,8 +16203,6 @@ func (t SharedParams_Actions_Item) ValueByDiscriminator() (interface{}, error) {
 		return nil, err
 	}
 	switch discriminator {
-	case "perform":
-		return t.AsPerformAction()
 	case "scroll":
 		return t.AsScrollAction()
 	case "wait":
