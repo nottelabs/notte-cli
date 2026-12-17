@@ -36,7 +36,7 @@ The Notte CLI brings the full power of [notte.cc](https://notte.cc?ref=github) t
 curl -fsSL https://notte.cc/install-cli.sh | sh
 ```
 
-Installs the latest release to `/usr/local/bin`. Set `NOTTE_VERSION` to install a specific version, or `NOTTE_INSTALL_DIR` to install somewhere else.
+By default, the script installs the latest release to `/usr/local/bin`. Set `NOTTE_VERSION` to install a specific version, or `NOTTE_INSTALL_DIR` to install somewhere else.
 
 ### Homebrew
 
