@@ -5,21 +5,21 @@
 class Notte < Formula
   desc "Browser automation CLI for notte.cc"
   homepage "https://notte.cc"
-  version "0.0.100"
+  version "0.0.101"
   license "MIT"
 
   on_macos do
     if Hardware::CPU.intel?
-      url "https://github.com/nottelabs/notte-cli/releases/download/v0.0.100/notte-cli_0.0.100_darwin_amd64.tar.gz"
-      sha256 "1107c359b0262d860d2cddeb9fd6127eaaa345592048e5bd6157c37e8afc1a9e"
+      url "https://github.com/nottelabs/notte-cli/releases/download/v0.0.101/notte-cli_0.0.101_darwin_amd64.tar.gz"
+      sha256 "12b341a49d3e2fb9071ab52e10492b7b52b87eba62bc07ab1829bc86d2f17d9c"
 
       define_method(:install) do
         bin.install "notte"
       end
     end
     if Hardware::CPU.arm?
-      url "https://github.com/nottelabs/notte-cli/releases/download/v0.0.100/notte-cli_0.0.100_darwin_arm64.tar.gz"
-      sha256 "ecfe321d8bc508c1c9f38f663f7f7c21ed1fa84e18d501a171f41464fb543202"
+      url "https://github.com/nottelabs/notte-cli/releases/download/v0.0.101/notte-cli_0.0.101_darwin_arm64.tar.gz"
+      sha256 "5a4e9d19377302afa206a2bc83c3584aae3ed5428a347574fff6b425b49a2c2f"
 
       define_method(:install) do
         bin.install "notte"
@@ -29,15 +29,15 @@ class Notte < Formula
 
   on_linux do
     if Hardware::CPU.intel? && Hardware::CPU.is_64_bit?
-      url "https://github.com/nottelabs/notte-cli/releases/download/v0.0.100/notte-cli_0.0.100_linux_amd64.tar.gz"
-      sha256 "05c9dd9ba77118b813c0cf1f6a637872232768f0cf716f4835b0ce5b6e8ed2f3"
+      url "https://github.com/nottelabs/notte-cli/releases/download/v0.0.101/notte-cli_0.0.101_linux_amd64.tar.gz"
+      sha256 "be7386693293326ea67c6ef6268fab7bc67040918ee654ec7e49b774a6f17ad5"
       define_method(:install) do
         bin.install "notte"
       end
     end
     if Hardware::CPU.arm? && Hardware::CPU.is_64_bit?
-      url "https://github.com/nottelabs/notte-cli/releases/download/v0.0.100/notte-cli_0.0.100_linux_arm64.tar.gz"
-      sha256 "da165c4f62a6325c75666d26bc2fbf16a0715d1e71d8d49ea5846ec93f142c62"
+      url "https://github.com/nottelabs/notte-cli/releases/download/v0.0.101/notte-cli_0.0.101_linux_arm64.tar.gz"
+      sha256 "f84b6bb24f5fa5a384774592cdb8f32020dc7d271dbabf0f914c6144482209bb"
       define_method(:install) do
         bin.install "notte"
       end
