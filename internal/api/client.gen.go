@@ -1337,20 +1337,6 @@ const (
 	RunCompleted   WebhookEvents = "run.completed"
 )
 
-// Defines values for YouTubeMetadataKind.
-const (
-	Channel YouTubeMetadataKind = "channel"
-	Video   YouTubeMetadataKind = "video"
-)
-
-// Defines values for YouTubeResultCaptionsStatus.
-const (
-	Available     YouTubeResultCaptionsStatus = "available"
-	Disabled      YouTubeResultCaptionsStatus = "disabled"
-	NotApplicable YouTubeResultCaptionsStatus = "not_applicable"
-	Unavailable   YouTubeResultCaptionsStatus = "unavailable"
-)
-
 // Defines values for FunctionRuntimeHealthParamsSdkGeneration.
 const (
 	FunctionRuntimeHealthParamsSdkGenerationNode110 FunctionRuntimeHealthParamsSdkGeneration = "node110"
@@ -6506,63 +6492,6 @@ type Webhook struct {
 // WebhookEvents defines model for Webhook.Events.
 type WebhookEvents string
 
-// YouTubeCaption defines model for YouTubeCaption.
-type YouTubeCaption struct {
-	Duration *float32 `json:"duration,omitempty"`
-	Start    float32  `json:"start"`
-	Text     string   `json:"text"`
-}
-
-// YouTubeExtractRequest defines model for YouTubeExtractRequest.
-type YouTubeExtractRequest struct {
-	IncludeImages *bool  `json:"includeImages,omitempty"`
-	Url           string `json:"url"`
-}
-
-// YouTubeMetadata defines model for YouTubeMetadata.
-type YouTubeMetadata struct {
-	Channel         *string             `json:"channel,omitempty"`
-	ChannelUrl      *string             `json:"channel_url,omitempty"`
-	Description     *string             `json:"description,omitempty"`
-	DurationSeconds *int                `json:"duration_seconds,omitempty"`
-	ImageUrl        *string             `json:"image_url,omitempty"`
-	Kind            YouTubeMetadataKind `json:"kind"`
-	Published       *string             `json:"published,omitempty"`
-	Subscribers     *string             `json:"subscribers,omitempty"`
-	Title           string              `json:"title"`
-	Url             string              `json:"url"`
-	VideoCount      *string             `json:"video_count,omitempty"`
-	VideoId         *string             `json:"video_id,omitempty"`
-	Views           *string             `json:"views,omitempty"`
-}
-
-// YouTubeMetadataKind defines model for YouTubeMetadata.Kind.
-type YouTubeMetadataKind string
-
-// YouTubeResult defines model for YouTubeResult.
-type YouTubeResult struct {
-	Captions          *[]YouTubeCaption           `json:"captions,omitempty"`
-	CaptionsAutomatic *bool                       `json:"captions_automatic,omitempty"`
-	CaptionsLanguage  *string                     `json:"captions_language,omitempty"`
-	CaptionsStatus    YouTubeResultCaptionsStatus `json:"captions_status"`
-	Markdown          string                      `json:"markdown"`
-	Metadata          YouTubeMetadata             `json:"metadata"`
-	Videos            *[]YouTubeVideo             `json:"videos,omitempty"`
-}
-
-// YouTubeResultCaptionsStatus defines model for YouTubeResult.CaptionsStatus.
-type YouTubeResultCaptionsStatus string
-
-// YouTubeVideo defines model for YouTubeVideo.
-type YouTubeVideo struct {
-	Duration  *string `json:"duration,omitempty"`
-	Id        string  `json:"id"`
-	Published *string `json:"published,omitempty"`
-	Title     string  `json:"title"`
-	Url       string  `json:"url"`
-	Views     *string `json:"views,omitempty"`
-}
-
 // BrandRetrieveRequestBody defines model for brand_retrieveRequestBody.
 type BrandRetrieveRequestBody struct {
 	union json.RawMessage
@@ -7168,20 +7097,6 @@ type AttemptsParams struct {
 type RetryParams struct {
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 
-	// XNotteCacheMode Extraction cache: default, refresh, or bypass.
-	XNotteCacheMode *string `json:"X-Notte-Cache-Mode,omitempty"`
-
-	// XNotteCacheMaxAgeMs Maximum cached result age in milliseconds; zero forces refresh.
-	XNotteCacheMaxAgeMs *string `json:"X-Notte-Cache-Max-Age-Ms,omitempty"`
-
-	// XNotteCacheTtlSeconds Shorten the server storage TTL; zero bypasses caching.
-	XNotteCacheTtlSeconds *string `json:"X-Notte-Cache-Ttl-Seconds,omitempty"`
-	XNotteRequestOrigin   *string `json:"x-notte-request-origin,omitempty"`
-	XNotteSdkVersion      *string `json:"x-notte-sdk-version,omitempty"`
-}
-
-// YoutubeEndpointParams defines parameters for YoutubeEndpoint.
-type YoutubeEndpointParams struct {
 	// XNotteCacheMode Extraction cache: default, refresh, or bypass.
 	XNotteCacheMode *string `json:"X-Notte-Cache-Mode,omitempty"`
 
@@ -8203,9 +8118,6 @@ type DeliveriesJSONRequestBody = DeliveryList
 
 // RetryJSONRequestBody defines body for Retry for application/json ContentType.
 type RetryJSONRequestBody = RetryDelivery
-
-// YoutubeEndpointJSONRequestBody defines body for YoutubeEndpoint for application/json ContentType.
-type YoutubeEndpointJSONRequestBody = YouTubeExtractRequest
 
 // ExtensionUploadMultipartRequestBody defines body for ExtensionUpload for multipart/form-data ContentType.
 type ExtensionUploadMultipartRequestBody = BodyExtensionUploadExtensionsPost
@@ -18038,11 +17950,6 @@ type ClientInterface interface {
 
 	Retry(ctx context.Context, deliveryId string, params *RetryParams, body RetryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	// YoutubeEndpointWithBody request with any body
-	YoutubeEndpointWithBody(ctx context.Context, params *YoutubeEndpointParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
-
-	YoutubeEndpoint(ctx context.Context, params *YoutubeEndpointParams, body YoutubeEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
-
 	// ExtensionList request
 	ExtensionList(ctx context.Context, params *ExtensionListParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -19115,30 +19022,6 @@ func (c *Client) RetryWithBody(ctx context.Context, deliveryId string, params *R
 
 func (c *Client) Retry(ctx context.Context, deliveryId string, params *RetryParams, body RetryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewRetryRequest(c.Server, deliveryId, params, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) YoutubeEndpointWithBody(ctx context.Context, params *YoutubeEndpointParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewYoutubeEndpointRequestWithBody(c.Server, params, contentType, body)
-	if err != nil {
-		return nil, err
-	}
-	req = req.WithContext(ctx)
-	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
-		return nil, err
-	}
-	return c.Client.Do(req)
-}
-
-func (c *Client) YoutubeEndpoint(ctx context.Context, params *YoutubeEndpointParams, body YoutubeEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewYoutubeEndpointRequest(c.Server, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -25712,105 +25595,6 @@ func NewRetryRequestWithBody(server string, deliveryId string, params *RetryPara
 			}
 
 			req.Header.Set("x-notte-sdk-version", headerParam5)
-		}
-
-	}
-
-	return req, nil
-}
-
-// NewYoutubeEndpointRequest calls the generic YoutubeEndpoint builder with application/json body
-func NewYoutubeEndpointRequest(server string, params *YoutubeEndpointParams, body YoutubeEndpointJSONRequestBody) (*http.Request, error) {
-	var bodyReader io.Reader
-	buf, err := json.Marshal(body)
-	if err != nil {
-		return nil, err
-	}
-	bodyReader = bytes.NewReader(buf)
-	return NewYoutubeEndpointRequestWithBody(server, params, "application/json", bodyReader)
-}
-
-// NewYoutubeEndpointRequestWithBody generates requests for YoutubeEndpoint with any type of body
-func NewYoutubeEndpointRequestWithBody(server string, params *YoutubeEndpointParams, contentType string, body io.Reader) (*http.Request, error) {
-	var err error
-
-	serverURL, err := url.Parse(server)
-	if err != nil {
-		return nil, err
-	}
-
-	operationPath := fmt.Sprintf("/data/youtube/extract")
-	if operationPath[0] == '/' {
-		operationPath = "." + operationPath
-	}
-
-	queryURL, err := serverURL.Parse(operationPath)
-	if err != nil {
-		return nil, err
-	}
-
-	req, err := http.NewRequest("POST", queryURL.String(), body)
-	if err != nil {
-		return nil, err
-	}
-
-	req.Header.Add("Content-Type", contentType)
-
-	if params != nil {
-
-		if params.XNotteCacheMode != nil {
-			var headerParam0 string
-
-			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "X-Notte-Cache-Mode", runtime.ParamLocationHeader, *params.XNotteCacheMode)
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("X-Notte-Cache-Mode", headerParam0)
-		}
-
-		if params.XNotteCacheMaxAgeMs != nil {
-			var headerParam1 string
-
-			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "X-Notte-Cache-Max-Age-Ms", runtime.ParamLocationHeader, *params.XNotteCacheMaxAgeMs)
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("X-Notte-Cache-Max-Age-Ms", headerParam1)
-		}
-
-		if params.XNotteCacheTtlSeconds != nil {
-			var headerParam2 string
-
-			headerParam2, err = runtime.StyleParamWithLocation("simple", false, "X-Notte-Cache-Ttl-Seconds", runtime.ParamLocationHeader, *params.XNotteCacheTtlSeconds)
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("X-Notte-Cache-Ttl-Seconds", headerParam2)
-		}
-
-		if params.XNotteRequestOrigin != nil {
-			var headerParam3 string
-
-			headerParam3, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("x-notte-request-origin", headerParam3)
-		}
-
-		if params.XNotteSdkVersion != nil {
-			var headerParam4 string
-
-			headerParam4, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
-			if err != nil {
-				return nil, err
-			}
-
-			req.Header.Set("x-notte-sdk-version", headerParam4)
 		}
 
 	}
@@ -35623,11 +35407,6 @@ type ClientWithResponsesInterface interface {
 
 	RetryWithResponse(ctx context.Context, deliveryId string, params *RetryParams, body RetryJSONRequestBody, reqEditors ...RequestEditorFn) (*RetryResult, error)
 
-	// YoutubeEndpointWithBodyWithResponse request with any body
-	YoutubeEndpointWithBodyWithResponse(ctx context.Context, params *YoutubeEndpointParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*YoutubeEndpointResult, error)
-
-	YoutubeEndpointWithResponse(ctx context.Context, params *YoutubeEndpointParams, body YoutubeEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*YoutubeEndpointResult, error)
-
 	// ExtensionListWithResponse request
 	ExtensionListWithResponse(ctx context.Context, params *ExtensionListParams, reqEditors ...RequestEditorFn) (*ExtensionListResult, error)
 
@@ -36987,29 +36766,6 @@ func (r RetryResult) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r RetryResult) StatusCode() int {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.StatusCode
-	}
-	return 0
-}
-
-type YoutubeEndpointResult struct {
-	Body         []byte
-	HTTPResponse *http.Response
-	JSON200      *YouTubeResult
-	JSON422      *HTTPValidationError
-}
-
-// Status returns HTTPResponse.Status
-func (r YoutubeEndpointResult) Status() string {
-	if r.HTTPResponse != nil {
-		return r.HTTPResponse.Status
-	}
-	return http.StatusText(0)
-}
-
-// StatusCode returns HTTPResponse.StatusCode
-func (r YoutubeEndpointResult) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -40335,23 +40091,6 @@ func (c *ClientWithResponses) RetryWithResponse(ctx context.Context, deliveryId 
 	return ParseRetryResult(rsp)
 }
 
-// YoutubeEndpointWithBodyWithResponse request with arbitrary body returning *YoutubeEndpointResult
-func (c *ClientWithResponses) YoutubeEndpointWithBodyWithResponse(ctx context.Context, params *YoutubeEndpointParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*YoutubeEndpointResult, error) {
-	rsp, err := c.YoutubeEndpointWithBody(ctx, params, contentType, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseYoutubeEndpointResult(rsp)
-}
-
-func (c *ClientWithResponses) YoutubeEndpointWithResponse(ctx context.Context, params *YoutubeEndpointParams, body YoutubeEndpointJSONRequestBody, reqEditors ...RequestEditorFn) (*YoutubeEndpointResult, error) {
-	rsp, err := c.YoutubeEndpoint(ctx, params, body, reqEditors...)
-	if err != nil {
-		return nil, err
-	}
-	return ParseYoutubeEndpointResult(rsp)
-}
-
 // ExtensionListWithResponse request returning *ExtensionListResult
 func (c *ClientWithResponses) ExtensionListWithResponse(ctx context.Context, params *ExtensionListParams, reqEditors ...RequestEditorFn) (*ExtensionListResult, error) {
 	rsp, err := c.ExtensionList(ctx, params, reqEditors...)
@@ -43113,39 +42852,6 @@ func ParseRetryResult(rsp *http.Response) (*RetryResult, error) {
 			return nil, err
 		}
 		response.JSON202 = &dest
-
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
-		var dest HTTPValidationError
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON422 = &dest
-
-	}
-
-	return response, nil
-}
-
-// ParseYoutubeEndpointResult parses an HTTP response from a YoutubeEndpointWithResponse call
-func ParseYoutubeEndpointResult(rsp *http.Response) (*YoutubeEndpointResult, error) {
-	bodyBytes, err := io.ReadAll(rsp.Body)
-	defer func() { _ = rsp.Body.Close() }()
-	if err != nil {
-		return nil, err
-	}
-
-	response := &YoutubeEndpointResult{
-		Body:         bodyBytes,
-		HTTPResponse: rsp,
-	}
-
-	switch {
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
-		var dest YouTubeResult
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON200 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
 		var dest HTTPValidationError
