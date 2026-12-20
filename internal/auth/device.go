@@ -99,10 +99,17 @@ type DeviceFlow struct {
 // NewDeviceFlow targets apiURL with the default HTTP client and real waits.
 func NewDeviceFlow(apiURL, version string) *DeviceFlow {
 	return &DeviceFlow{
-		APIURL:     strings.TrimRight(apiURL, "/"),
-		HTTPClient: &http.Client{Timeout: deviceRequestTimeout},
-		UserAgent:  "notte-cli/" + version,
-		Sleep:      sleepContext,
+		APIURL: strings.TrimRight(apiURL, "/"),
+		HTTPClient: &http.Client{
+			Timeout: deviceRequestTimeout,
+			// The token and revoke requests carry a device code or an API key
+			// in their body, which a 307/308 would replay to its target. The
+			// device endpoints never redirect: report a redirect as the
+			// unexpected status it is instead of following it.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+		UserAgent: "notte-cli/" + version,
+		Sleep:     sleepContext,
 	}
 }
 
