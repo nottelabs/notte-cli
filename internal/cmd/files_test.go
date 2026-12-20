@@ -2,6 +2,7 @@ package cmd
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -485,6 +486,169 @@ func TestResolveFilesSource(t *testing.T) {
 			}
 			if got != tt.want {
 				t.Fatalf("got %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+// runServerNamedDownload downloads file-id into a fresh working directory, with
+// the name the server sends in Content-Disposition and no --path.
+func runServerNamedDownload(t *testing.T, disposition string, force bool, setup func(dir string)) (string, error) {
+	t.Helper()
+	env := testutil.SetupTestEnv(t)
+	env.SetEnv("NOTTE_API_KEY", "test-key")
+	server := testutil.NewMockServer()
+	t.Cleanup(server.Close)
+	env.SetEnv("NOTTE_API_URL", server.URL())
+	server.AddResponseWithHeaders("/sessions/sess_123/files/file-id", 200, "from-server", map[string]string{
+		"Content-Type":        "application/octet-stream",
+		"Content-Disposition": disposition,
+	})
+
+	origSession, origOutput, origForce, origFormat := sessionID, filesDownloadOutput, filesDownloadForce, outputFormat
+	t.Cleanup(func() {
+		sessionID, filesDownloadOutput, filesDownloadForce, outputFormat = origSession, origOutput, origForce, origFormat
+	})
+	sessionID, filesDownloadOutput, filesDownloadForce, outputFormat = "sess_123", "", force, "json"
+
+	dir := t.TempDir()
+	if setup != nil {
+		setup(dir)
+	}
+	t.Chdir(dir)
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	var err error
+	testutil.CaptureOutput(func() { err = runFilesDownload(cmd, []string{"file-id"}) })
+	return dir, err
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestRunFilesDownloadServerNameRefusesExistingFile(t *testing.T) {
+	dir, err := runServerNamedDownload(t, `attachment; filename=".bashrc"`, false, func(dir string) {
+		_ = os.WriteFile(filepath.Join(dir, ".bashrc"), []byte("mine"), 0o644)
+	})
+	if err == nil || !strings.Contains(err.Error(), "already exists") || !strings.Contains(err.Error(), "--force") {
+		t.Fatalf("existing file was not protected: %v", err)
+	}
+	if got := readFile(t, filepath.Join(dir, ".bashrc")); got != "mine" {
+		t.Fatalf("existing file was overwritten: %q", got)
+	}
+}
+
+func TestRunFilesDownloadForceOverwritesExistingFile(t *testing.T) {
+	dir, err := runServerNamedDownload(t, `attachment; filename="report.csv"`, true, func(dir string) {
+		_ = os.WriteFile(filepath.Join(dir, "report.csv"), []byte("old"), 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(dir, "report.csv")); got != "from-server" {
+		t.Fatalf("--force did not overwrite: %q", got)
+	}
+}
+
+// A server-chosen name must never write through a symlink, not even with
+// --force: the link is refused, or replaced, and its target left alone.
+func TestRunFilesDownloadServerNameDoesNotFollowSymlink(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprintf("force=%v", force), func(t *testing.T) {
+			target := filepath.Join(t.TempDir(), "victim")
+			if err := os.WriteFile(target, []byte("victim"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			dir, err := runServerNamedDownload(t, `attachment; filename="link.txt"`, force, func(dir string) {
+				if err := os.Symlink(target, filepath.Join(dir, "link.txt")); err != nil {
+					t.Skipf("symlinks are not available: %v", err)
+				}
+			})
+			if !force && (err == nil || !strings.Contains(err.Error(), "already exists")) {
+				t.Fatalf("symlink destination was not refused: %v", err)
+			}
+			if force && err != nil {
+				t.Fatal(err)
+			}
+			if got := readFile(t, target); got != "victim" {
+				t.Fatalf("download was written through the symlink: %q", got)
+			}
+			if force {
+				info, err := os.Lstat(filepath.Join(dir, "link.txt"))
+				if err != nil || info.Mode()&os.ModeSymlink != 0 {
+					t.Fatalf("--force did not replace the link itself: %v %v", info, err)
+				}
+			}
+		})
+	}
+}
+
+func TestRunFilesDownloadServerNameStaysInWorkingDirectory(t *testing.T) {
+	dir, err := runServerNamedDownload(t, `attachment; filename="../../escape.txt"`, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, filepath.Join(dir, "escape.txt")); got != "from-server" {
+		t.Fatalf("unexpected content: %q", got)
+	}
+	if _, err := os.Stat(filepath.Join(filepath.Dir(filepath.Dir(dir)), "escape.txt")); err == nil {
+		t.Fatal("download escaped the working directory")
+	}
+}
+
+func TestRunFilesDownloadRejectsDotDotName(t *testing.T) {
+	for _, name := range []string{"..", "../", "/", "."} {
+		t.Run(name, func(t *testing.T) {
+			_, err := runServerNamedDownload(t, fmt.Sprintf(`attachment; filename=%q`, name), false, nil)
+			if err == nil || !strings.Contains(err.Error(), "refusing to save") {
+				t.Fatalf("name %q was not refused: %v", name, err)
+			}
+		})
+	}
+}
+
+// An explicit --path that exists is no longer overwritten silently either.
+func TestRunFilesDownloadExplicitPathNeedsForce(t *testing.T) {
+	for _, force := range []bool{false, true} {
+		t.Run(fmt.Sprintf("force=%v", force), func(t *testing.T) {
+			env := testutil.SetupTestEnv(t)
+			env.SetEnv("NOTTE_API_KEY", "test-key")
+			server := testutil.NewMockServer()
+			defer server.Close()
+			env.SetEnv("NOTTE_API_URL", server.URL())
+			server.AddResponse("/sessions/sess_123/files/file-id", 200, "filedata")
+			origSession, origOutput, origForce := sessionID, filesDownloadOutput, filesDownloadForce
+			t.Cleanup(func() { sessionID, filesDownloadOutput, filesDownloadForce = origSession, origOutput, origForce })
+			// With --force, a symlink the user chose as --path is still written
+			// through, as before.
+			target := filepath.Join(t.TempDir(), "target.txt")
+			_ = os.WriteFile(target, []byte("old"), 0o644)
+			link := filepath.Join(t.TempDir(), "out.txt")
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("symlinks are not available: %v", err)
+			}
+			sessionID, filesDownloadOutput, filesDownloadForce = "sess_123", link, force
+			cmd := &cobra.Command{}
+			cmd.SetContext(context.Background())
+			var err error
+			testutil.CaptureOutput(func() { err = runFilesDownload(cmd, []string{"file-id"}) })
+			want := "old"
+			if force {
+				want = "filedata"
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "--force") {
+				t.Fatalf("existing --path was not protected: %v", err)
+			}
+			if got := readFile(t, target); got != want {
+				t.Fatalf("target = %q, want %q", got, want)
 			}
 		})
 	}

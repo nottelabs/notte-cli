@@ -85,6 +85,25 @@ func TestStorageUploadListAndDownload(t *testing.T) {
 		t.Fatalf("Downloaded content does not match uploaded content")
 	}
 	t.Log("Successfully downloaded uploaded file")
+
+	// A second download to the same path refuses to overwrite it...
+	if err := os.WriteFile(downloadPath, []byte("local edits"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result = runCLI(t, "files", "download", uploadResp.File.ID, "--session-id", sessionID, "--path", downloadPath)
+	requireFailure(t, result)
+	if !containsString(result.Stderr+result.Stdout, "--force") {
+		t.Fatalf("refusal does not mention --force: %s %s", result.Stdout, result.Stderr)
+	}
+	if got, _ := os.ReadFile(downloadPath); string(got) != "local edits" {
+		t.Fatalf("existing file was overwritten without --force: %q", got)
+	}
+	// ...unless --force is given.
+	result = runCLI(t, "files", "download", uploadResp.File.ID, "--session-id", sessionID, "--path", downloadPath, "--force")
+	requireSuccess(t, result)
+	if got, _ := os.ReadFile(downloadPath); string(got) != string(testContent) {
+		t.Fatalf("--force did not overwrite: %q", got)
+	}
 }
 
 func TestStorageDownloadFromSession(t *testing.T) {
