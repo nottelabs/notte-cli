@@ -1668,20 +1668,16 @@ func runSessionReplay(cmd *cobra.Command, args []string) error {
 
 	// Determine output path
 	outputPath := sessionReplayOutput
-	if outputPath == "" {
-		// Default to temp directory
-		tmpDir := os.TempDir()
-		outputPath = filepath.Join(tmpDir, fmt.Sprintf("notte-replay-%s.mp4", sessionID))
-	}
+	if outputPath != "" {
+		// Clean the path to resolve any ".." components
+		outputPath = filepath.Clean(outputPath)
 
-	// Clean the path to resolve any ".." components
-	outputPath = filepath.Clean(outputPath)
-
-	// Create directory if it doesn't exist
-	dir := filepath.Dir(outputPath)
-	if dir != "." && dir != "/" {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return fmt.Errorf("failed to create directory: %w", err)
+		// Create directory if it doesn't exist
+		dir := filepath.Dir(outputPath)
+		if dir != "." && dir != "/" {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return fmt.Errorf("failed to create directory: %w", err)
+			}
 		}
 	}
 
@@ -1705,8 +1701,13 @@ func runSessionReplay(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("failed to read replay video: %w", err)
 	}
 
-	// Write the replay video file
-	err = os.WriteFile(outputPath, videoData, 0o644)
+	// Write the replay video file; by default to a new private file in the
+	// temp directory.
+	if outputPath == "" {
+		outputPath, err = writePrivateTempFile("notte-replay-*.mp4", videoData)
+	} else {
+		err = os.WriteFile(outputPath, videoData, 0o644)
+	}
 	if err != nil {
 		return fmt.Errorf("failed to write replay video: %w", err)
 	}
