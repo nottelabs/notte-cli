@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -702,6 +703,56 @@ func TestPlaceDownloadWithoutHardLinksNeverReplaces(t *testing.T) {
 	}
 	if got := readFile(t, destination); got != "first" {
 		t.Fatalf("existing file was replaced: %q", got)
+	}
+}
+
+// Concurrent downloads to one name, on a file system without hard links: the
+// name is claimed atomically, so exactly one wins and the others are refused.
+// Checking for the name and then renaming onto it let several pass the check
+// and each replace the file the previous one had just placed.
+func TestPlaceDownloadWithoutHardLinksConcurrentDownloadsNeverReplace(t *testing.T) {
+	withoutHardLinks(t)
+	const downloads = 16
+	for round := 0; round < 20; round++ {
+		dir := t.TempDir()
+		destination := filepath.Join(dir, "report.pdf")
+		temporaries := make([]string, downloads)
+		for i := range temporaries {
+			temporaries[i] = filepath.Join(dir, fmt.Sprintf(".notte-download-%d", i))
+			if err := os.WriteFile(temporaries[i], []byte(fmt.Sprintf("download %d", i)), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		start := make(chan struct{})
+		errs := make([]error, downloads)
+		var wg sync.WaitGroup
+		for i := range temporaries {
+			wg.Add(1)
+			go func(i int) {
+				defer wg.Done()
+				<-start
+				errs[i] = placeDownload(temporaries[i], destination, false)
+			}(i)
+		}
+		close(start)
+		wg.Wait()
+		winner := -1
+		for i, err := range errs {
+			switch {
+			case err == nil && winner >= 0:
+				t.Fatalf("round %d: downloads %d and %d both placed the file; one replaced the other", round, winner, i)
+			case err == nil:
+				winner = i
+			case !errors.Is(err, fs.ErrExist):
+				t.Fatalf("round %d: download %d: %v", round, i, err)
+			}
+		}
+		if winner < 0 {
+			t.Fatalf("round %d: no download was placed", round)
+		}
+		if got := readFile(t, destination); got != fmt.Sprintf("download %d", winner) {
+			t.Fatalf("round %d: destination = %q, want download %d", round, got, winner)
+		}
 	}
 }
 
