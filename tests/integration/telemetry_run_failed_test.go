@@ -16,7 +16,9 @@ import (
 // and the run ID would split one failure into many issues.
 func TestTelemetryRejectedRunOmitsTheFunctionsError(t *testing.T) {
 	t.Setenv("NOTTE_CONFIG_DIR", t.TempDir())
-	const private = "order 7731 for Jane Roe at 12 Elm Street"
+	// Only text canaries: the report also carries a random install UUID, which
+	// can contain any run of hex digits.
+	const private = "order for Jane Roe at Elm Street"
 	path := filepath.Join(t.TempDir(), "rejects.py")
 	code := "class OutOfStock(Exception):\n    pass\n\n" +
 		"def run() -> str:\n    raise OutOfStock('" + private + "')\n"
@@ -63,7 +65,7 @@ func TestTelemetryRejectedRunOmitsTheFunctionsError(t *testing.T) {
 		len(e.Exception) == 0 || e.Exception[0].Value != "function run rejected" {
 		t.Fatalf("unexpected event: tags %v exception %+v", e.Tags, e.Exception)
 	}
-	for _, leaked := range []string{run.RunID, "Jane", "7731", "Elm", function.ID} {
+	for _, leaked := range []string{run.RunID, "Jane Roe", "Elm Street", function.ID} {
 		if strings.Contains(raw, leaked) {
 			t.Errorf("the report contains %q", leaked)
 		}
