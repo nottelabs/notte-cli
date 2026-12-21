@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -303,4 +304,167 @@ func TestFunctionRun_RejectedRunNamesItsError(t *testing.T) {
 			t.Fatalf("got %v, want %q", runErr, want)
 		}
 	})
+}
+
+// startRedirectTest serves the start endpoint, which redirects to the first of
+// hops; each hop redirects to the next, and the last answers like a runner.
+// It returns the API key each hop received ("" when absent).
+func startRedirectTest(t *testing.T, status int, hops ...string) ([]string, error) {
+	t.Helper()
+	cmd := setupFunctionRunTest(t)
+	functionRunNoWait = true
+	keys := make([]string, len(hops))
+	var mu sync.Mutex
+	servers := make([]*httptest.Server, len(hops))
+	for i := range hops {
+		i := i
+		servers[i] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			keys[i] = r.Header.Get("x-notte-api-key")
+			mu.Unlock()
+			if i+1 < len(hops) {
+				http.Redirect(w, r, hops[i+1], http.StatusTemporaryRedirect)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+		}))
+		t.Cleanup(servers[i].Close)
+	}
+	resolve := func(hop string) string {
+		for i, s := range servers {
+			hop = strings.ReplaceAll(hop, fmt.Sprintf("{%d}", i), strings.TrimPrefix(s.URL, "http://"))
+		}
+		return hop
+	}
+	for i := range hops {
+		hops[i] = resolve(hops[i])
+	}
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/functions/fn_123/runs/start" {
+			t.Errorf("unexpected request: %s", r.URL.Path)
+		}
+		http.Redirect(w, r, hops[0], status)
+	}))
+	t.Cleanup(api.Close)
+	t.Setenv("NOTTE_API_URL", api.URL)
+	var runErr error
+	testutil.CaptureOutput(func() { runErr = runFunctionRun(cmd, nil) })
+	mu.Lock()
+	defer mu.Unlock()
+	return append([]string(nil), keys...), runErr
+}
+
+// The API hands the key to the runner, and the runner cannot pass it on.
+func TestFunctionRun_RedirectChainDropsKeyAfterHandoff(t *testing.T) {
+	keys, err := startRedirectTest(t, http.StatusTemporaryRedirect,
+		"http://{0}/runner?function_run_id=run_123",
+		"http://{1}/elsewhere",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys[0] != "test-key" {
+		t.Errorf("runner did not receive the key on the handoff: %q", keys[0])
+	}
+	if keys[1] != "" {
+		t.Errorf("second hop received the API key: %q", keys[1])
+	}
+}
+
+// A runner redirecting to another path on its own origin does not keep the key
+// either.
+func TestFunctionRun_RedirectSameOriginSecondHopDropsKey(t *testing.T) {
+	cmd := setupFunctionRunTest(t)
+	functionRunNoWait = true
+	var mu sync.Mutex
+	keys := map[string]string{}
+	runner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		keys[r.URL.Path] = r.Header.Get("x-notte-api-key")
+		mu.Unlock()
+		if r.URL.Path == "/runner" {
+			http.Redirect(w, r, "/again", http.StatusTemporaryRedirect)
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer runner.Close()
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, runner.URL+"/runner?function_run_id=run_123", http.StatusTemporaryRedirect)
+	}))
+	defer api.Close()
+	t.Setenv("NOTTE_API_URL", api.URL)
+	var runErr error
+	testutil.CaptureOutput(func() { runErr = runFunctionRun(cmd, nil) })
+	if runErr != nil {
+		t.Fatal(runErr)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if keys["/runner"] != "test-key" || keys["/again"] != "" {
+		t.Fatalf("keys by hop = %v; want the key on /runner only", keys)
+	}
+}
+
+// Only a 307/308 is a handoff; a 302 to another origin turns the POST into a GET
+// and must not carry the key.
+func TestFunctionRun_RedirectFoundDropsKey(t *testing.T) {
+	keys, err := startRedirectTest(t, http.StatusFound, "http://{0}/runner?function_run_id=run_123")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if keys[0] != "" {
+		t.Errorf("302 target received the API key: %q", keys[0])
+	}
+}
+
+func TestFunctionRun_RedirectRefusesInsecureAndCredentialURLs(t *testing.T) {
+	for name, location := range map[string]string{
+		"https to http": "http://runner.example.invalid/runner?function_run_id=run_123",
+		"userinfo":      "http://user:pass@{0}/runner?function_run_id=run_123",
+	} {
+		t.Run(name, func(t *testing.T) {
+			keys, err := startRedirectTest(t, http.StatusTemporaryRedirect, location)
+			if err == nil || !strings.Contains(err.Error(), "refusing to follow a redirect") {
+				t.Fatalf("redirect was not refused: %v", err)
+			}
+			if keys[0] != "" {
+				t.Errorf("refused target received the API key: %q", keys[0])
+			}
+		})
+	}
+}
+
+func TestCheckStartRedirect_HTTPSHandoffKeepsKey(t *testing.T) {
+	api, _ := http.NewRequest(http.MethodPost, "https://api.notte.cc/functions/fn/runs/start", nil)
+	for _, tc := range []struct {
+		name     string
+		status   int
+		location string
+		via      []*http.Request
+		keep     bool
+		refused  bool
+	}{
+		{"https handoff", 307, "https://runner.example.com/run", []*http.Request{api}, true, false},
+		{"permanent handoff", 308, "https://runner.example.com/run", []*http.Request{api}, true, false},
+		{"see other", 303, "https://runner.example.com/run", []*http.Request{api}, false, false},
+		{"second hop", 307, "https://runner.example.com/next", []*http.Request{api, api}, false, false},
+		{"downgrade", 307, "http://runner.example.com/run", []*http.Request{api}, false, true},
+		{"userinfo", 307, "https://u:p@runner.example.com/run", []*http.Request{api}, false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req, _ := http.NewRequest(http.MethodPost, tc.location, nil)
+			req.Header.Set("x-notte-api-key", "secret")
+			req.Response = &http.Response{StatusCode: tc.status}
+			err := checkStartRedirect(req, tc.via)
+			if (err != nil) != tc.refused {
+				t.Fatalf("refused = %v, want %v", err, tc.refused)
+			}
+			if !tc.refused && (req.Header.Get("x-notte-api-key") != "") != tc.keep {
+				t.Fatalf("kept key = %v, want %v", req.Header.Get("x-notte-api-key") != "", tc.keep)
+			}
+		})
+	}
 }

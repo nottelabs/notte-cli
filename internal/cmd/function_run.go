@@ -128,6 +128,9 @@ func startFunction(ctx context.Context, client *api.NotteClient, id, runtime, ve
 		if len(via) >= 10 {
 			return errors.New("stopped after 10 redirects")
 		}
+		if err := checkStartRedirect(req, via); err != nil {
+			return err
+		}
 		if value := req.URL.Query().Get("function_run_id"); value != "" && runID == "" {
 			runID = value
 			// Always stderr: JSON stdout remains a single final response.
@@ -237,4 +240,51 @@ func waitFunction(ctx context.Context, client *api.NotteClient, id, runID string
 		case <-timer.C:
 		}
 	}
+}
+
+// checkStartRedirect applies the start request's redirect policy, the same one
+// the Node SDK uses. net/http copies every header of the original request onto
+// each redirect, so x-notte-api-key would otherwise follow the request
+// anywhere. Only the first hop of a 307/308 from the API origin, the handoff
+// to the function runner, keeps the key. A runner cannot pass it on again,
+// even to another path on its own origin.
+func checkStartRedirect(req *http.Request, via []*http.Request) error {
+	target := req.URL
+	if target.Scheme != "https" && (target.Scheme != "http" || !isLoopbackHost(target.Hostname())) {
+		return fmt.Errorf("refusing to follow a redirect to an insecure URL: %s://%s", target.Scheme, target.Host)
+	}
+	if target.User != nil {
+		return errors.New("refusing to follow a redirect containing URL credentials")
+	}
+	if !startRedirectKeepsKey(req, via) {
+		req.Header.Del("x-notte-api-key")
+	}
+	return nil
+}
+
+func startRedirectKeepsKey(req *http.Request, via []*http.Request) bool {
+	if len(via) != 1 || req.Response == nil {
+		return false
+	}
+	if status := req.Response.StatusCode; status != http.StatusTemporaryRedirect && status != http.StatusPermanentRedirect {
+		return false
+	}
+	from, to := via[0].URL, req.URL
+	if from.Scheme == to.Scheme && from.Host == to.Host {
+		return true
+	}
+	if to.Scheme == "https" {
+		return true
+	}
+	// Local development: an http API on loopback may hand off to an http
+	// runner on loopback.
+	return from.Scheme == "http" && isLoopbackHost(from.Hostname()) && isLoopbackHost(to.Hostname())
+}
+
+func isLoopbackHost(host string) bool {
+	switch host {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
 }

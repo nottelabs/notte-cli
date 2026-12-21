@@ -287,3 +287,37 @@ func TestDeviceFlowDoesNotRetryAnUnreadableKey(t *testing.T) {
 		t.Fatalf("Poll error = %v", err)
 	}
 }
+
+// The revoke and token requests carry secrets in their body, which a 307 would
+// replay to its target. Neither may follow a redirect.
+func TestDeviceFlowDoesNotFollowRedirects(t *testing.T) {
+	var leaked []string
+	var mu sync.Mutex
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = r.ParseForm()
+		mu.Lock()
+		leaked = append(leaked, r.PostForm.Encode())
+		mu.Unlock()
+		writeJSON(w, http.StatusOK, map[string]any{"revoked": true})
+	}))
+	t.Cleanup(elsewhere.Close)
+	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	}))
+	t.Cleanup(api.Close)
+	flow := NewDeviceFlow(api.URL, "test")
+	flow.Sleep = func(ctx context.Context, d time.Duration) error { return ctx.Err() }
+
+	revoked, err := flow.Revoke(context.Background(), "sk-notte-cli-secret")
+	if err == nil || revoked || !strings.Contains(err.Error(), "307") {
+		t.Fatalf("Revoke = %v, %v; want the redirect reported as an error", revoked, err)
+	}
+	if _, _, err := flow.pollOnce(context.Background(), "secret-device-code"); err == nil {
+		t.Fatal("pollOnce followed or accepted a redirect")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(leaked) != 0 {
+		t.Fatalf("redirect target received the request body: %v", leaked)
+	}
+}
