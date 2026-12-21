@@ -65,6 +65,17 @@ func (e *runFailedError) Error() string {
 	return msg
 }
 
+// ReportMessage is what an error report sends instead of Error. The code and
+// reason are written by the function's author and can hold what the function
+// saw while browsing, and the run ID only splits one failure into many issues:
+// a report says only that a run failed or was rejected.
+func (e *runFailedError) ReportMessage() string {
+	if e.rejected {
+		return "function run rejected"
+	}
+	return "function run failed"
+}
+
 // partialError reports that some of several requests failed. It keeps the
 // underlying errors, so the exit code still says why: rate limited, rejected
 // key and so on.

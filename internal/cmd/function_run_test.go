@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	"github.com/nottelabs/notte-cli/internal/telemetry"
 	"github.com/nottelabs/notte-cli/internal/testutil"
 )
 
@@ -466,5 +467,31 @@ func TestCheckStartRedirect_HTTPSHandoffKeepsKey(t *testing.T) {
 				t.Fatalf("kept key = %v, want %v", req.Header.Get("x-notte-api-key") != "", tc.keep)
 			}
 		})
+	}
+}
+
+// An error report of a failed or rejected run says only that: the error code
+// and message come from the user's function and can hold what it browsed.
+func TestFunctionRun_ReportOmitsTheFunctionsError(t *testing.T) {
+	cmd := setupFunctionRunTest(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, rejectedRunJSON)
+	}))
+	defer server.Close()
+	t.Setenv("NOTTE_API_URL", server.URL)
+	var runErr error
+	testutil.CaptureOutput(func() { runErr = runFunctionRun(cmd, nil) })
+
+	var reportable telemetry.Reportable
+	if !errors.As(fmt.Errorf("wrapped: %w", runErr), &reportable) {
+		t.Fatalf("a run failure is not reportable: %v", runErr)
+	}
+	if got := reportable.ReportMessage(); got != "function run rejected" {
+		t.Fatalf("report message %q", got)
+	}
+	failed := &runFailedError{runID: "run_1", code: "card_declined", reason: "Jane Doe's card 4242 declined"}
+	if got := failed.ReportMessage(); got != "function run failed" {
+		t.Fatalf("report message %q", got)
 	}
 }
