@@ -4,6 +4,7 @@ package integration
 
 import (
 	"net/http"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -18,20 +19,29 @@ import (
 // terminalPayload holds sequences a hostile page could use: clear the screen
 // and move the cursor (CSI), set the window title, rewrite the clipboard and
 // hide a link behind innocent text (OSC), a C1 CSI, a carriage return that
-// overwrites the line, and a bell.
+// overwrites the line, a DEL and a bell.
 const terminalPayload = `safe\u001b[2J\u001b[Htext` +
 	`\u001b]0;pwned\u0007` +
 	`\u001b]52;c;ZWNobyBwd25lZA==\u001b\\` +
 	`\u001b]8;;https://attacker.example/\u001b\\click\u001b]8;;\u001b\\` +
 	`\u009b31m` +
-	`\rover\u0007` +
+	`\rover\u007f\u0007` +
 	`\ttabbed` +
 	`&#x1b;[2Jentity`
 
-// forbidden lists what must not appear in text output once the payload is printed.
-var forbidden = []string{"\x1b", "\x07", "\r", "\u009b", "\u009d", "attacker.example", "ZWNobyBwd25lZA==", "pwned"}
+// rawControls must never reach the terminal. strippedText is what stripping
+// the payload's sequences removes; JSON views show it escaped instead.
+var (
+	rawControls  = []string{"\x1b", "\x07", "\r", "\x7f", "\u009b", "\u009d"}
+	strippedText = []string{"attacker.example", "ZWNobyBwd25lZA==", "pwned"}
+)
 
 func requireNoTerminalControl(t *testing.T, out string) {
+	t.Helper()
+	requireNone(t, out, append(rawControls, strippedText...))
+}
+
+func requireNone(t *testing.T, out string, forbidden []string) {
 	t.Helper()
 	for _, s := range forbidden {
 		if strings.Contains(out, s) {
@@ -95,5 +105,45 @@ func TestScrapeTextOutputStripsTerminalEscapes(t *testing.T) {
 	requireNoTerminalControl(t, result.Stdout)
 	if !strings.Contains(result.Stdout, "# Title\n\nsafetext") || !strings.Contains(result.Stdout, "\ttabbed") {
 		t.Errorf("markdown lost, got:\n%q", result.Stdout)
+	}
+}
+
+func TestStructuredSearchTextOutputStripsTerminalEscapes(t *testing.T) {
+	api := fakeAPI(t, "/search", `{"data":{"name":"`+terminalPayload+`","name\u001b[2J":"control","name\\x1b[2J":"literal","list":["`+terminalPayload+`"]}}`)
+	result := runTextCLI(t, api.URL, nil, "search", "anything", "--output-type", "structured")
+	requireSuccess(t, result)
+	requireNoTerminalControl(t, result.Stdout)
+	// Both keys keep their own value: the control-bearing one and the one
+	// that only spells it out are quoted differently.
+	if !strings.Contains(result.Stdout, "safetext") {
+		t.Errorf("value text lost, got:\n%q", result.Stdout)
+	}
+	for key, value := range map[string]string{`name\x1b[2J`: "control", `name\\x1b[2J`: "literal"} {
+		if !regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(key) + `\s+` + value + `$`).MatchString(result.Stdout) {
+			t.Errorf("missing %q with value %q in:\n%q", key, value, result.Stdout)
+		}
+	}
+}
+
+func TestInstructedScrapeTextOutputStripsTerminalEscapes(t *testing.T) {
+	const session = "sess_terminal_escapes"
+	path := "/sessions/" + session + "/page/scrape"
+	env := map[string]string{"NOTTE_SESSION_ID": session}
+
+	ok := fakeAPI(t, path, `{"markdown":"","structured":{"success":true,"data":{"title":"`+terminalPayload+`"}}}`)
+	result := runTextCLI(t, ok.URL, env, "page", "scrape", "--instructions", "get the title")
+	requireSuccess(t, result)
+	requireNone(t, result.Stdout, rawControls)
+	// DEL and C1 controls are shown as JSON escapes; C0 ones already were.
+	if !strings.Contains(result.Stdout, `\u009b31m`) || !strings.Contains(result.Stdout, `\u007f`) || !strings.Contains(result.Stdout, `\u001b[2J`) {
+		t.Errorf("structured data not shown escaped, got:\n%q", result.Stdout)
+	}
+
+	failed := fakeAPI(t, path, `{"markdown":"","structured":{"success":false,"error":"`+terminalPayload+`"}}`)
+	result = runTextCLI(t, failed.URL, env, "page", "scrape", "--instructions", "get the title")
+	requireFailure(t, result)
+	requireNoTerminalControl(t, result.Stderr)
+	if !strings.Contains(result.Stderr, "safetext") {
+		t.Errorf("error message lost, got:\n%q", result.Stderr)
 	}
 }
