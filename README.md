@@ -457,6 +457,7 @@ notte files list --from uploads                                # List persistent
 notte files download <filename> --from uploads                 # Download a persistent input file
 notte files list --from session [--session-id <id>]            # List files produced by a session
 notte files download <filename> [--session-id <id>]            # Download a file produced by a session
+notte files download <id> --path <file> [--force]              # Save to a chosen path; --force overwrites an existing file
 ```
 
 ### Utilities

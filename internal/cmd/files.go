@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"mime"
 	"mime/multipart"
 	"net/http"
@@ -22,6 +24,7 @@ var (
 	filesListDownloadsFlag bool
 	filesListFrom          string
 	filesDownloadOutput    string
+	filesDownloadForce     bool
 )
 
 const (
@@ -75,6 +78,7 @@ func init() {
 	// Download command flags
 	filesDownloadCmd.Flags().StringVar(&sessionID, "session-id", "", "Session ID (uses current session if not specified)")
 	filesDownloadCmd.Flags().StringVar(&filesDownloadOutput, "path", "", "Output file path (defaults to current directory)")
+	filesDownloadCmd.Flags().BoolVar(&filesDownloadForce, "force", false, "Overwrite the destination if it already exists")
 	filesUploadCmd.Flags().StringVar(&sessionID, "session-id", "", "Session ID (uses current session if not specified)")
 }
 
@@ -375,17 +379,30 @@ func runFilesDownload(cmd *cobra.Command, args []string) error {
 		return HandleAPIResponse(resp, body)
 	}
 	outputPath := filesDownloadOutput
+	// A name the user typed may be a symlink they made on purpose: write
+	// through it, as before. A name chosen by the server never follows one.
+	followSymlink := outputPath != ""
 	if outputPath == "" {
-		outputPath = fileID
-		if _, params, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); parseErr == nil {
-			if filename := filepath.Base(params["filename"]); filename != "." && filename != "" {
-				outputPath = filename
-			}
+		name := fileID
+		if _, params, parseErr := mime.ParseMediaType(resp.Header.Get("Content-Disposition")); parseErr == nil && params["filename"] != "" {
+			name = params["filename"]
+		}
+		if outputPath, err = downloadFileName(name); err != nil {
+			return err
 		}
 	}
-	destinationPath, err := resolveDownloadOutputPath(outputPath)
-	if err != nil {
-		return err
+	destinationPath := outputPath
+	if followSymlink {
+		if destinationPath, err = resolveDownloadOutputPath(outputPath); err != nil {
+			return err
+		}
+	}
+	if !filesDownloadForce {
+		if _, err := os.Lstat(destinationPath); err == nil {
+			return fmt.Errorf("%s already exists; use --force to overwrite it", outputPath)
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("failed to inspect destination: %w", err)
+		}
 	}
 	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".notte-download-*")
 	if err != nil {
@@ -400,7 +417,10 @@ func runFilesDownload(cmd *cobra.Command, args []string) error {
 	if err := temporary.Close(); err != nil {
 		return err
 	}
-	if err := os.Rename(temporaryPath, destinationPath); err != nil {
+	if err := placeDownload(temporaryPath, destinationPath, filesDownloadForce); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%s already exists; use --force to overwrite it", outputPath)
+		}
 		return err
 	}
 	return printDone(fmt.Sprintf("Downloaded file %s to %s", fileID, outputPath), map[string]any{
@@ -408,4 +428,64 @@ func runFilesDownload(cmd *cobra.Command, args []string) error {
 		"path":    outputPath,
 		"success": true,
 	}, "notte files list")
+}
+
+// downloadFileName turns a name the server sent (or the file ID) into a file
+// name in the current directory. Only its last element is kept; a name that
+// would resolve to the directory itself or its parent is refused.
+func downloadFileName(name string) (string, error) {
+	base := filepath.Base(filepath.FromSlash(name))
+	if base == "." || base == ".." || base == string(filepath.Separator) || strings.TrimSpace(base) == "" {
+		return "", fmt.Errorf("refusing to save the download under the name %q; choose one with --path", name)
+	}
+	return base, nil
+}
+
+// linkFile is replaced in tests to stand in for a file system without hard
+// links.
+var linkFile = os.Link
+
+// placeDownload moves the finished download into place. Without force it never
+// replaces an existing entry, even one created after the check above: a hard
+// link fails if the name exists, whatever it is, and does not follow a
+// symlink. On a file system without hard links (FAT, exFAT, some network
+// shares) the name is created with O_EXCL instead, which is just as atomic
+// and also refuses a symlink, and the download is copied into it.
+func placeDownload(temporaryPath, destinationPath string, force bool) error {
+	if force {
+		return os.Rename(temporaryPath, destinationPath)
+	}
+	err := linkFile(temporaryPath, destinationPath)
+	if err == nil || errors.Is(err, fs.ErrExist) {
+		return err
+	}
+	return copyExclusive(temporaryPath, destinationPath)
+}
+
+// copyExclusive copies src to a new file at dst, failing with fs.ErrExist if
+// anything already has that name. A failed copy removes the file it created.
+func copyExclusive(src, dst string) (err error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = in.Close() }()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := out.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			_ = os.Remove(dst)
+		}
+	}()
+	_, err = io.Copy(out, in)
+	return err
 }
