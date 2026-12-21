@@ -5,12 +5,14 @@ import (
 	"fmt"
 	"html"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/muesli/termenv"
 	"github.com/spf13/cobra"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 )
 
 var (
@@ -103,7 +105,7 @@ func printSearchResponse(body []byte, query string) error {
 			}
 			return nil
 		}
-		fmt.Println(string(body))
+		fmt.Println(apierrors.StripTerminalControls(string(body)))
 		return nil
 	}
 
@@ -131,15 +133,16 @@ func printSearchResponse(body []byte, query string) error {
 		return nil
 	}
 
-	// Unknown shape - fall back to formatter
-	return render(parsed)
+	// Unknown shape (such as --output-type structured) - fall back to the
+	// formatter, without the pages' terminal controls
+	return render(stripTerminalControlsDeep(parsed))
 }
 
 func printAnswer(query, answer string) {
 	header := colorizeText(fmt.Sprintf("Answer for %q:", query), termenv.ANSICyan)
 	fmt.Println(header)
 	fmt.Println()
-	fmt.Println(html.UnescapeString(answer))
+	fmt.Println(displayText(answer))
 }
 
 func printSources(sources []any) {
@@ -155,9 +158,9 @@ func printSources(sources []any) {
 		snippet := stringField(src, "snippet", "content")
 
 		num := fmt.Sprintf("%d.", i+1)
-		fmt.Printf("%s %s\n", colorizeText(num, termenv.ANSIYellow), html.UnescapeString(title))
+		fmt.Printf("%s %s\n", colorizeText(num, termenv.ANSIYellow), displayText(title))
 		if url != "" {
-			fmt.Printf("   %s\n", colorizeText(url, termenv.ANSIBlue))
+			fmt.Printf("   %s\n", colorizeText(apierrors.StripTerminalControls(url), termenv.ANSIBlue))
 		}
 		if snippet != "" {
 			fmt.Printf("   %s\n", truncate(snippet, 240))
@@ -179,9 +182,9 @@ func printResults(query string, results []any) {
 		content := stringField(item, "content", "snippet", "description")
 
 		num := fmt.Sprintf("%d.", i+1)
-		fmt.Printf("%s %s\n", colorizeText(num, termenv.ANSIYellow), html.UnescapeString(title))
+		fmt.Printf("%s %s\n", colorizeText(num, termenv.ANSIYellow), displayText(title))
 		if url != "" {
-			fmt.Printf("   %s\n", colorizeText(url, termenv.ANSIBlue))
+			fmt.Printf("   %s\n", colorizeText(apierrors.StripTerminalControls(url), termenv.ANSIBlue))
 		}
 		if content != "" {
 			fmt.Printf("   %s\n", truncate(content, 240))
@@ -190,6 +193,40 @@ func printResults(query string, results []any) {
 			fmt.Println()
 		}
 	}
+}
+
+// displayText prepares text from a web page or search engine for the terminal.
+// It decodes HTML entities (the API returns &#x27;, &amp;, etc.) so the text
+// reads naturally, then strips the escape sequences and control characters a
+// page could use to take over the terminal, including entity-encoded ones such
+// as &#x1b;. JSON output stays raw.
+func displayText(s string) string {
+	return apierrors.StripTerminalControls(html.UnescapeString(s))
+}
+
+// stripTerminalControlsDeep strips terminal controls from every string value
+// of a decoded JSON value. A map key holding one (or a backslash) is escaped
+// instead, so two keys cannot collapse into one.
+func stripTerminalControlsDeep(v any) any {
+	switch x := v.(type) {
+	case string:
+		return apierrors.StripTerminalControls(x)
+	case []any:
+		for i := range x {
+			x[i] = stripTerminalControlsDeep(x[i])
+		}
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			if strings.ContainsRune(k, '\\') || apierrors.StripTerminalControls(k) != k {
+				q := strconv.Quote(k)
+				k = q[1 : len(q)-1]
+			}
+			out[k] = stripTerminalControlsDeep(val)
+		}
+		return out
+	}
+	return v
 }
 
 // stringField returns the first non-empty string value among the given keys.
@@ -203,9 +240,7 @@ func stringField(m map[string]any, keys ...string) string {
 }
 
 func truncate(s string, maxRunes int) string {
-	// Decode HTML entities (the API returns &#x27;, &amp;, etc.) so the text
-	// reads naturally in the terminal. JSON output stays raw.
-	s = html.UnescapeString(s)
+	s = displayText(s)
 	s = strings.TrimSpace(s)
 	// Collapse internal whitespace/newlines so multi-line snippets render on one line
 	s = strings.Join(strings.Fields(s), " ")

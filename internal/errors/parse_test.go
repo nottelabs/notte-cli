@@ -374,6 +374,7 @@ func TestSanitizeMessage(t *testing.T) {
 		{strings.Repeat("a", 600), strings.Repeat("a", 500) + "..."},
 		{"has\x00null\x01bytes", "hasnullbytes"},
 		{"keeps\nnewlines", "keeps\nnewlines"},
+		{"red\x1b[31m\u009b1mtext\x1b]8;;https://evil.example/\x07", "redtext"},
 	}
 
 	for _, tt := range tests {
@@ -381,6 +382,41 @@ func TestSanitizeMessage(t *testing.T) {
 		if got != tt.want {
 			t.Errorf("SanitizeMessage(%q) = %q, want %q", tt.input[:min(20, len(tt.input))], got[:min(20, len(got))], tt.want[:min(20, len(tt.want))])
 		}
+	}
+}
+
+func TestStripTerminalControls(t *testing.T) {
+	tests := []struct {
+		name, input, want string
+	}{
+		{"plain text", "hello, world", "hello, world"},
+		{"keeps newlines and tabs", "a\tb\nc", "a\tb\nc"},
+		{"keeps unicode", "caf\u00e9 \u2603 \u4e2d", "caf\u00e9 \u2603 \u4e2d"},
+		{"CSI clear screen and home", "a\x1b[2J\x1b[Hb", "ab"},
+		{"CSI colour", "\x1b[1;31mred\x1b[0m", "red"},
+		{"CSI private mode", "\x1b[?25lhidden", "hidden"},
+		{"OSC title ended by BEL", "\x1b]0;title\x07text", "text"},
+		{"OSC 52 clipboard ended by ST", "\x1b]52;c;ZWNobw==\x1b\\text", "text"},
+		{"OSC 8 hyperlink", "\x1b]8;;https://evil.example/\x1b\\click\x1b]8;;\x1b\\", "click"},
+		{"DCS string", "\x1bPq#0;2;0;0;0\x1b\\text", "text"},
+		{"APC string", "\x1b_payload\x1b\\text", "text"},
+		{"C1 CSI", "\u009b31mred", "red"},
+		{"C1 OSC ended by C1 ST", "\u009d0;title\u009ctext", "text"},
+		{"two-character escapes", "\x1b7a\x1bcb\x1bMc", "abc"},
+		{"charset selection", "\x1b(0a\x1b(Bb", "ab"},
+		{"unterminated OSC keeps its text", "\x1b]not a title", "not a title"},
+		{"OSC cut short by another sequence", "\x1b]0;title\x1b[2Jtext\x07", "0;titletext"},
+		{"OSC cut short by a newline", "\x1b]8;;https://evil.example/\nlink\x1b\\", "8;;https://evil.example/\nlink"},
+		{"lone ESC at end", "text\x1b", "text"},
+		{"carriage return, bell, backspace, DEL", "a\rb\x07c\x08d\x7fe", "abcde"},
+		{"other C0 and C1", "a\x00b\x0bc\u0085d\u009fe", "abcde"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := StripTerminalControls(tt.input); got != tt.want {
+				t.Errorf("StripTerminalControls(%q) = %q, want %q", tt.input, got, tt.want)
+			}
+		})
 	}
 }
 

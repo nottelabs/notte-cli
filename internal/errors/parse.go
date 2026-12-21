@@ -238,14 +238,78 @@ func SanitizeMessage(msg string) string {
 		msg = msg[:maxLen] + "..."
 	}
 
-	// Remove control characters except newline
+	return StripTerminalControls(msg)
+}
+
+// StripTerminalControls removes from text the server sent (error messages,
+// search answers, scraped pages) everything a terminal would act on instead of
+// display: escape sequences in their 7-bit (ESC-introduced) and 8-bit (C1)
+// forms, including OSC strings such as titles, hyperlinks and clipboard writes,
+// and every other C0 or C1 control character and DEL. Newlines and tabs stay.
+// An OSC or DCS string that reaches another control character before its
+// terminator loses only its introducer, so the rest of the text stays visible.
+func StripTerminalControls(s string) string {
+	rs := []rune(s)
 	var sb strings.Builder
-	sb.Grow(len(msg))
-	for _, r := range msg {
-		if r >= 32 || r == '\n' {
+	sb.Grow(len(s))
+	for i := 0; i < len(rs); i++ {
+		r := rs[i]
+		if r == '\n' || r == '\t' || (r >= 0x20 && r != 0x7f && (r < 0x80 || r > 0x9f)) {
 			sb.WriteRune(r)
+			continue
+		}
+		intro, next := r, i+1
+		if r == 0x1b && next < len(rs) {
+			switch c := rs[next]; {
+			case c >= 0x40 && c <= 0x5f:
+				// ESC [, ESC ], ... are the 7-bit forms of the C1 controls.
+				intro, next = c+0x40, next+1
+			case c >= 0x20 && c <= 0x2f:
+				// Intermediate bytes, then a final byte (charset selection).
+				for next < len(rs) && rs[next] >= 0x20 && rs[next] <= 0x2f {
+					next++
+				}
+				if next < len(rs) && rs[next] >= 0x30 && rs[next] <= 0x7e {
+					next++
+				}
+			case c >= 0x30 && c <= 0x7e:
+				// Two-character escapes such as ESC 7 or ESC c.
+				next++
+			}
+		}
+		switch intro {
+		case 0x9b: // CSI: parameter and intermediate bytes, then a final byte
+			for next < len(rs) && rs[next] >= 0x20 && rs[next] <= 0x3f {
+				next++
+			}
+			if next < len(rs) && rs[next] >= 0x40 && rs[next] <= 0x7e {
+				next++
+			}
+		case 0x90, 0x98, 0x9d, 0x9e, 0x9f: // DCS, SOS, OSC, PM, APC: a string up to BEL or ST
+			if end := stringTerminatorEnd(rs, next); end > 0 {
+				next = end
+			}
+		}
+		i = next - 1
+	}
+	return sb.String()
+}
+
+// stringTerminatorEnd returns the index just past the BEL or ST (ESC \ or C1
+// ST) that ends a control string starting at from, or -1 if the text ends or
+// another control character comes first. Stopping there keeps the whole strip
+// one pass over the text.
+func stringTerminatorEnd(rs []rune, from int) int {
+	for j := from; j < len(rs); j++ {
+		r := rs[j]
+		switch {
+		case r == 0x07 || r == 0x9c:
+			return j + 1
+		case r == 0x1b && j+1 < len(rs) && rs[j+1] == '\\':
+			return j + 2
+		case r < 0x20 || (r >= 0x7f && r <= 0x9f):
+			return -1
 		}
 	}
-
-	return sb.String()
+	return -1
 }

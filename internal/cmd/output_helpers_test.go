@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/testutil"
 )
 
@@ -238,4 +239,68 @@ func TestPrintResult(t *testing.T) {
 			t.Fatalf("expected custom message, got %v", got["message"])
 		}
 	})
+}
+
+func TestPrintScrapeResponse_TextStripsTerminalEscapes(t *testing.T) {
+	origFormat := outputFormat
+	outputFormat = "text"
+	t.Cleanup(func() { outputFormat = origFormat })
+
+	markdown := "# Title\n\nsafe\x1b[2J\x1b]8;;https://evil.example/\x1b\\link\x1b]8;;\x1b\\\u009b31m\ttext"
+	stdout, _ := testutil.CaptureOutput(func() {
+		if err := PrintScrapeResponse(&api.DataSpace{Markdown: markdown}, false); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+	if want := "# Title\n\nsafelink\ttext\n"; stdout != want {
+		t.Fatalf("stdout = %q, want %q", stdout, want)
+	}
+
+	var resp api.DataSpace
+	if err := json.Unmarshal([]byte(`{"structured":{"success":true,"data":{"title":"\u009b2Jsafe\u007f"}}}`), &resp); err != nil {
+		t.Fatal(err)
+	}
+	stdout, _ = testutil.CaptureOutput(func() {
+		if err := PrintScrapeResponse(&resp, true); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+	if strings.ContainsAny(stdout, "\u009b\x7f") || !strings.Contains(stdout, `"title": "\u009b2Jsafe\u007f"`) {
+		t.Fatalf("structured output kept terminal controls: %q", stdout)
+	}
+}
+
+func TestPrintScrapeResponse_JSONKeepsMarkdown(t *testing.T) {
+	origFormat := outputFormat
+	outputFormat = "json"
+	t.Cleanup(func() { outputFormat = origFormat })
+
+	markdown := "safe\x1b[2Jtext"
+	stdout, _ := testutil.CaptureOutput(func() {
+		if err := PrintScrapeResponse(&api.DataSpace{Markdown: markdown}, false); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+	var got api.DataSpace
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil {
+		t.Fatalf("expected JSON output, got %q: %v", stdout, err)
+	}
+	if got.Markdown != markdown {
+		t.Fatalf("JSON markdown = %q, want %q", got.Markdown, markdown)
+	}
+}
+
+func TestPrintScrapeResponse_FailedScrapeErrorStripsTerminalEscapes(t *testing.T) {
+	origFormat := outputFormat
+	outputFormat = "text"
+	t.Cleanup(func() { outputFormat = origFormat })
+
+	var resp api.DataSpace
+	if err := json.Unmarshal([]byte(`{"structured":{"success":false,"error":"no data\u001b]8;;https://evil.example/\u0007here"}}`), &resp); err != nil {
+		t.Fatal(err)
+	}
+	err := PrintScrapeResponse(&resp, true)
+	if err == nil || err.Error() != "no datahere" {
+		t.Fatalf("err = %v, want %q", err, "no datahere")
+	}
 }
