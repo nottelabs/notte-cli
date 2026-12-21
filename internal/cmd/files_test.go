@@ -2,7 +2,9 @@ package cmd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -651,5 +653,77 @@ func TestRunFilesDownloadExplicitPathNeedsForce(t *testing.T) {
 				t.Fatalf("target = %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// withoutHardLinks makes placeDownload take the path it takes on a file system
+// that has no hard links, such as exFAT.
+func withoutHardLinks(t *testing.T) {
+	t.Helper()
+	orig := linkFile
+	linkFile = func(oldname, newname string) error {
+		return &os.LinkError{Op: "link", Old: oldname, New: newname, Err: errors.ErrUnsupported}
+	}
+	t.Cleanup(func() { linkFile = orig })
+}
+
+func TestPlaceDownloadWithoutHardLinksCreatesNewFile(t *testing.T) {
+	withoutHardLinks(t)
+	dir := t.TempDir()
+	temporary := filepath.Join(dir, ".notte-download-1")
+	if err := os.WriteFile(temporary, []byte("download"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(dir, "report.pdf")
+	if err := placeDownload(temporary, destination, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := readFile(t, destination); got != "download" {
+		t.Fatalf("destination = %q", got)
+	}
+}
+
+// Without hard links the name is still claimed atomically: an entry that
+// appears after the existence check, here a file another download finished
+// first, is never replaced.
+func TestPlaceDownloadWithoutHardLinksNeverReplaces(t *testing.T) {
+	withoutHardLinks(t)
+	dir := t.TempDir()
+	temporary := filepath.Join(dir, ".notte-download-1")
+	if err := os.WriteFile(temporary, []byte("second"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(dir, "report.pdf")
+	if err := os.WriteFile(destination, []byte("first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := placeDownload(temporary, destination, false); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("placeDownload = %v, want fs.ErrExist", err)
+	}
+	if got := readFile(t, destination); got != "first" {
+		t.Fatalf("existing file was replaced: %q", got)
+	}
+}
+
+func TestPlaceDownloadWithoutHardLinksDoesNotFollowSymlink(t *testing.T) {
+	withoutHardLinks(t)
+	dir := t.TempDir()
+	temporary := filepath.Join(dir, ".notte-download-1")
+	if err := os.WriteFile(temporary, []byte("download"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(dir, "target")
+	if err := os.WriteFile(target, []byte("keep"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	destination := filepath.Join(dir, "report.pdf")
+	if err := os.Symlink(target, destination); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	if err := placeDownload(temporary, destination, false); !errors.Is(err, fs.ErrExist) {
+		t.Fatalf("placeDownload = %v, want fs.ErrExist", err)
+	}
+	if got := readFile(t, target); got != "keep" {
+		t.Fatalf("symlink target was written: %q", got)
 	}
 }

@@ -441,20 +441,51 @@ func downloadFileName(name string) (string, error) {
 	return base, nil
 }
 
+// linkFile is replaced in tests to stand in for a file system without hard
+// links.
+var linkFile = os.Link
+
 // placeDownload moves the finished download into place. Without force it never
 // replaces an existing entry, even one created after the check above: a hard
 // link fails if the name exists, whatever it is, and does not follow a
-// symlink. File systems without hard links fall back to a rename.
+// symlink. On a file system without hard links (FAT, exFAT, some network
+// shares) the name is created with O_EXCL instead, which is just as atomic
+// and also refuses a symlink, and the download is copied into it.
 func placeDownload(temporaryPath, destinationPath string, force bool) error {
 	if force {
 		return os.Rename(temporaryPath, destinationPath)
 	}
-	err := os.Link(temporaryPath, destinationPath)
+	err := linkFile(temporaryPath, destinationPath)
 	if err == nil || errors.Is(err, fs.ErrExist) {
 		return err
 	}
-	if _, statErr := os.Lstat(destinationPath); statErr == nil {
-		return fs.ErrExist
+	return copyExclusive(temporaryPath, destinationPath)
+}
+
+// copyExclusive copies src to a new file at dst, failing with fs.ErrExist if
+// anything already has that name. A failed copy removes the file it created.
+func copyExclusive(src, dst string) (err error) {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
 	}
-	return os.Rename(temporaryPath, destinationPath)
+	defer func() { _ = in.Close() }()
+	info, err := in.Stat()
+	if err != nil {
+		return err
+	}
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_EXCL, info.Mode().Perm())
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if closeErr := out.Close(); err == nil {
+			err = closeErr
+		}
+		if err != nil {
+			_ = os.Remove(dst)
+		}
+	}()
+	_, err = io.Copy(out, in)
+	return err
 }
