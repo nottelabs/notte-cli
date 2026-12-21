@@ -405,6 +405,8 @@ func TestStripTerminalControls(t *testing.T) {
 		{"two-character escapes", "\x1b7a\x1bcb\x1bMc", "abc"},
 		{"charset selection", "\x1b(0a\x1b(Bb", "ab"},
 		{"unterminated OSC keeps its text", "\x1b]not a title", "not a title"},
+		{"OSC cut short by another sequence", "\x1b]0;title\x1b[2Jtext\x07", "0;titletext"},
+		{"OSC cut short by a newline", "\x1b]8;;https://evil.example/\nlink\x1b\\", "8;;https://evil.example/\nlink"},
 		{"lone ESC at end", "text\x1b", "text"},
 		{"carriage return, bell, backspace, DEL", "a\rb\x07c\x08d\x7fe", "abcde"},
 		{"other C0 and C1", "a\x00b\x0bc\u0085d\u009fe", "abcde"},

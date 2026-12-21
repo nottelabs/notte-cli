@@ -485,3 +485,27 @@ func TestRunSearch_TextModeStripsTerminalEscapes(t *testing.T) {
 		}
 	}
 }
+
+func TestRunSearch_StructuredFallbackStripsTerminalEscapes(t *testing.T) {
+	server := setupSearchTest(t)
+	server.AddResponse("/search", 200, `{"data":{"name":"plain","name\\x1b[2J":"literal","C:\\資料\u001b[1m":"unicode","name\u001b[2J":"safe\u001b]52;c;ZWNobw==\u0007text","list":["a\u009b31mb"]}}`)
+	withFormat(t, "text")
+	searchOutputType = "structured"
+
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+	stdout, _ := testutil.CaptureOutput(func() {
+		if err := runSearch(cmd, []string{"anything"}); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+
+	if strings.ContainsAny(stdout, "\x1b\x07\u009b") || strings.Contains(stdout, "ZWNobw==") {
+		t.Errorf("text output kept terminal controls:\n%q", stdout)
+	}
+	for _, want := range []string{"plain", "literal", `name\\x1b[2J`, `name\x1b[2J`, `C:\\資料\x1b[1m`, "unicode", "safetext", "ab"} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("missing %q in:\n%q", want, stdout)
+		}
+	}
+}

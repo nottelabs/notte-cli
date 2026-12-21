@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"html"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/muesli/termenv"
@@ -132,8 +133,9 @@ func printSearchResponse(body []byte, query string) error {
 		return nil
 	}
 
-	// Unknown shape - fall back to formatter
-	return render(parsed)
+	// Unknown shape (such as --output-type structured) - fall back to the
+	// formatter, without the pages' terminal controls
+	return render(stripTerminalControlsDeep(parsed))
 }
 
 func printAnswer(query, answer string) {
@@ -200,6 +202,31 @@ func printResults(query string, results []any) {
 // as &#x1b;. JSON output stays raw.
 func displayText(s string) string {
 	return apierrors.StripTerminalControls(html.UnescapeString(s))
+}
+
+// stripTerminalControlsDeep strips terminal controls from every string value
+// of a decoded JSON value. A map key holding one (or a backslash) is escaped
+// instead, so two keys cannot collapse into one.
+func stripTerminalControlsDeep(v any) any {
+	switch x := v.(type) {
+	case string:
+		return apierrors.StripTerminalControls(x)
+	case []any:
+		for i := range x {
+			x[i] = stripTerminalControlsDeep(x[i])
+		}
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, val := range x {
+			if strings.ContainsRune(k, '\\') || apierrors.StripTerminalControls(k) != k {
+				q := strconv.Quote(k)
+				k = q[1 : len(q)-1]
+			}
+			out[k] = stripTerminalControlsDeep(val)
+		}
+		return out
+	}
+	return v
 }
 
 // stringField returns the first non-empty string value among the given keys.

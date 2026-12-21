@@ -265,7 +265,7 @@ func TestPrintScrapeResponse_TextStripsTerminalEscapes(t *testing.T) {
 			t.Fatalf("unexpected error: %v", err)
 		}
 	})
-	if strings.ContainsAny(stdout, "\u009b\x7f") || !strings.Contains(stdout, `"title": "safe"`) {
+	if strings.ContainsAny(stdout, "\u009b\x7f") || !strings.Contains(stdout, `"title": "\u009b2Jsafe\u007f"`) {
 		t.Fatalf("structured output kept terminal controls: %q", stdout)
 	}
 }
@@ -287,5 +287,20 @@ func TestPrintScrapeResponse_JSONKeepsMarkdown(t *testing.T) {
 	}
 	if got.Markdown != markdown {
 		t.Fatalf("JSON markdown = %q, want %q", got.Markdown, markdown)
+	}
+}
+
+func TestPrintScrapeResponse_FailedScrapeErrorStripsTerminalEscapes(t *testing.T) {
+	origFormat := outputFormat
+	outputFormat = "text"
+	t.Cleanup(func() { outputFormat = origFormat })
+
+	var resp api.DataSpace
+	if err := json.Unmarshal([]byte(`{"structured":{"success":false,"error":"no data\u001b]8;;https://evil.example/\u0007here"}}`), &resp); err != nil {
+		t.Fatal(err)
+	}
+	err := PrintScrapeResponse(&resp, true)
+	if err == nil || err.Error() != "no datahere" {
+		t.Fatalf("err = %v, want %q", err, "no datahere")
 	}
 }

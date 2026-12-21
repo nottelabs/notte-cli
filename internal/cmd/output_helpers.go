@@ -119,8 +119,6 @@ func PrintScrapeResponse(resp *api.DataSpace, hasInstructions bool) error {
 	}
 
 	// Structured mode: check data.success
-	// encoding/json escapes C0 controls but not DEL or C1 ones such as the
-	// 8-bit CSI, so the indented JSON below is stripped too.
 	data, err := extractScrapeStructuredData(resp)
 	if err == nil {
 		fmt.Println("Scraped content from the current page:")
@@ -129,7 +127,7 @@ func PrintScrapeResponse(resp *api.DataSpace, hasInstructions bool) error {
 		if err != nil {
 			return GetFormatter().Print(data)
 		}
-		fmt.Println(apierrors.StripTerminalControls(string(jsonBytes)))
+		fmt.Println(displayJSON(jsonBytes))
 		return nil
 	}
 	if resp != nil && resp.Structured != nil && resp.Structured.Success != nil && !*resp.Structured.Success {
@@ -143,8 +141,24 @@ func PrintScrapeResponse(resp *api.DataSpace, hasInstructions bool) error {
 	if err != nil {
 		return GetFormatter().Print(resp.Structured)
 	}
-	fmt.Println(apierrors.StripTerminalControls(string(jsonBytes)))
+	fmt.Println(displayJSON(jsonBytes))
 	return nil
+}
+
+// displayJSON returns marshaled JSON for the terminal. encoding/json escapes C0
+// controls but writes DEL and C1 controls (such as the 8-bit CSI) as they are.
+// They can only occur inside strings, so they get the same \u escape.
+func displayJSON(b []byte) string {
+	var sb strings.Builder
+	sb.Grow(len(b))
+	for _, r := range string(b) {
+		if r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+			fmt.Fprintf(&sb, `\u%04x`, r)
+			continue
+		}
+		sb.WriteRune(r)
+	}
+	return sb.String()
 }
 
 // extractScrapeStructuredData returns the direct payload from structured scrape
@@ -155,7 +169,7 @@ func extractScrapeStructuredData(resp *api.DataSpace) (any, error) {
 	}
 	if resp.Structured.Success != nil && !*resp.Structured.Success {
 		if resp.Structured.Error != nil && *resp.Structured.Error != "" {
-			return nil, fmt.Errorf("%s", *resp.Structured.Error)
+			return nil, fmt.Errorf("%s", apierrors.StripTerminalControls(*resp.Structured.Error))
 		}
 		return nil, fmt.Errorf("scrape failed")
 	}

@@ -246,8 +246,8 @@ func SanitizeMessage(msg string) string {
 // display: escape sequences in their 7-bit (ESC-introduced) and 8-bit (C1)
 // forms, including OSC strings such as titles, hyperlinks and clipboard writes,
 // and every other C0 or C1 control character and DEL. Newlines and tabs stay.
-// An OSC or DCS string with no terminator loses only its introducer, so the
-// rest of the text stays visible.
+// An OSC or DCS string that reaches another control character before its
+// terminator loses only its introducer, so the rest of the text stays visible.
 func StripTerminalControls(s string) string {
 	rs := []rune(s)
 	var sb strings.Builder
@@ -296,14 +296,19 @@ func StripTerminalControls(s string) string {
 }
 
 // stringTerminatorEnd returns the index just past the BEL or ST (ESC \ or C1
-// ST) that ends a control string starting at from, or -1 if none does.
+// ST) that ends a control string starting at from, or -1 if the text ends or
+// another control character comes first. Stopping there keeps the whole strip
+// one pass over the text.
 func stringTerminatorEnd(rs []rune, from int) int {
 	for j := from; j < len(rs); j++ {
+		r := rs[j]
 		switch {
-		case rs[j] == 0x07 || rs[j] == 0x9c:
+		case r == 0x07 || r == 0x9c:
 			return j + 1
-		case rs[j] == 0x1b && j+1 < len(rs) && rs[j+1] == '\\':
+		case r == 0x1b && j+1 < len(rs) && rs[j+1] == '\\':
 			return j + 2
+		case r < 0x20 || (r >= 0x7f && r <= 0x9f):
+			return -1
 		}
 	}
 	return -1
