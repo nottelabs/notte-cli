@@ -867,9 +867,16 @@ func runPageScreenshot(cmd *cobra.Command, args []string) error {
 	}
 
 	if outputPath == "" {
-		// Default to temp directory
-		tmpDir := os.TempDir()
-		outputPath = filepath.Join(tmpDir, fmt.Sprintf("notte-screenshot-%s.jpg", sessionID))
+		// Default to a new private file in the temp directory.
+		outputPath, err = writePrivateTempFile("notte-screenshot-*.jpg", imageData)
+		if err != nil {
+			return fmt.Errorf("failed to write screenshot: %w", err)
+		}
+		return PrintResult(fmt.Sprintf("Screenshot saved: %s", outputPath), map[string]any{
+			"path":    outputPath,
+			"session": sessionID,
+			"success": true,
+		})
 	}
 
 	// Clean the path to resolve any ".." components
