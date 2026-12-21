@@ -118,7 +118,7 @@ func (c *Checker) GetResult() *Result {
 
 // PrintUpdateNotification displays the update message and optionally
 // prompts to upgrade. It writes to stderr to avoid polluting stdout.
-func PrintUpdateNotification(result *Result, out io.Writer, in io.Reader, skipConfirm bool, jsonMode bool, noColor bool) {
+func PrintUpdateNotification(result *Result, out io.Writer, in io.Reader, jsonMode bool, noColor bool) {
 	if jsonMode {
 		return
 	}
@@ -161,32 +161,28 @@ func PrintUpdateNotification(result *Result, out io.Writer, in io.Reader, skipCo
 		isTerminal = term.IsTerminal(int(f.Fd()))
 	}
 
-	if !isTerminal && !skipConfirm {
-		// Non-interactive: just show the notification, no prompt
+	// Only an answer typed on a terminal starts an upgrade. --yes is consent
+	// for the command that ran, not for replacing the binary.
+	if !isTerminal {
 		return
 	}
 
-	// Prompt for upgrade
-	if skipConfirm {
-		_, _ = fmt.Fprintln(out, "? Would you like to upgrade now? yes")
-	} else {
-		_, _ = fmt.Fprint(out, "? Would you like to upgrade now? [Y/n]: ")
-		reader := bufio.NewReader(in)
-		response, err := reader.ReadString('\n')
-		if err != nil {
-			return
-		}
-		response = strings.TrimSpace(strings.ToLower(response))
-		if response == "n" || response == "no" {
-			return
-		}
+	_, _ = fmt.Fprint(out, "? Would you like to upgrade now? [Y/n]: ")
+	reader := bufio.NewReader(in)
+	response, err := reader.ReadString('\n')
+	if err != nil {
+		return
+	}
+	response = strings.TrimSpace(strings.ToLower(response))
+	if response == "n" || response == "no" {
+		return
 	}
 
 	// Perform upgrade
 	method := DetectInstallMethod()
 	_, _ = fmt.Fprintln(out, colorize("> Upgrading Notte CLI...", termenv.ANSIGreen))
 
-	err := RunUpgrade(out, method)
+	err = RunUpgrade(out, method)
 	if err == nil && method == UpgradeScript {
 		err = VerifyUpgraded(result.LatestVersion)
 	}
