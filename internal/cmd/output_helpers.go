@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 	"github.com/nottelabs/notte-cli/internal/output"
 )
 
@@ -112,12 +113,14 @@ func PrintScrapeResponse(resp *api.DataSpace, hasInstructions bool) error {
 	}
 
 	if !hasInstructions {
-		// Simple mode: just return markdown
-		fmt.Println(resp.Markdown)
+		// Simple mode: just return markdown, without the page's terminal escapes
+		fmt.Println(apierrors.StripTerminalControls(resp.Markdown))
 		return nil
 	}
 
 	// Structured mode: check data.success
+	// encoding/json escapes C0 controls but not DEL or C1 ones such as the
+	// 8-bit CSI, so the indented JSON below is stripped too.
 	data, err := extractScrapeStructuredData(resp)
 	if err == nil {
 		fmt.Println("Scraped content from the current page:")
@@ -126,7 +129,7 @@ func PrintScrapeResponse(resp *api.DataSpace, hasInstructions bool) error {
 		if err != nil {
 			return GetFormatter().Print(data)
 		}
-		fmt.Println(string(jsonBytes))
+		fmt.Println(apierrors.StripTerminalControls(string(jsonBytes)))
 		return nil
 	}
 	if resp != nil && resp.Structured != nil && resp.Structured.Success != nil && !*resp.Structured.Success {
@@ -140,7 +143,7 @@ func PrintScrapeResponse(resp *api.DataSpace, hasInstructions bool) error {
 	if err != nil {
 		return GetFormatter().Print(resp.Structured)
 	}
-	fmt.Println(string(jsonBytes))
+	fmt.Println(apierrors.StripTerminalControls(string(jsonBytes)))
 	return nil
 }
 
