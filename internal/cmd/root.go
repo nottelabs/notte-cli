@@ -81,7 +81,7 @@ func Execute() {
 	// Show update notification after command output
 	if checker != nil && !upgradeRan {
 		if result := checker.GetResult(); result != nil {
-			update.PrintUpdateNotification(result, os.Stderr, os.Stdin, yesFlag, IsJSONOutput(), noColor)
+			update.PrintUpdateNotification(result, os.Stderr, os.Stdin, IsJSONOutput(), noColor)
 		}
 	}
 

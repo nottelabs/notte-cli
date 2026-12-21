@@ -43,7 +43,7 @@ func TestPrintUpdateNotification_JSONMode(t *testing.T) {
 		UpdateAvailable: true,
 	}
 
-	PrintUpdateNotification(result, &buf, strings.NewReader(""), false, true, false)
+	PrintUpdateNotification(result, &buf, strings.NewReader(""), true, false)
 
 	if buf.Len() > 0 {
 		t.Errorf("expected no output in JSON mode, got %q", buf.String())
@@ -52,7 +52,7 @@ func TestPrintUpdateNotification_JSONMode(t *testing.T) {
 
 func TestPrintUpdateNotification_NilResult(t *testing.T) {
 	var buf bytes.Buffer
-	PrintUpdateNotification(nil, &buf, strings.NewReader(""), false, false, false)
+	PrintUpdateNotification(nil, &buf, strings.NewReader(""), false, false)
 	if buf.Len() > 0 {
 		t.Errorf("expected no output for nil result, got %q", buf.String())
 	}
@@ -66,7 +66,7 @@ func TestPrintUpdateNotification_NotAvailable(t *testing.T) {
 		UpdateAvailable: false,
 	}
 
-	PrintUpdateNotification(result, &buf, strings.NewReader(""), false, false, false)
+	PrintUpdateNotification(result, &buf, strings.NewReader(""), false, false)
 	if buf.Len() > 0 {
 		t.Errorf("expected no output when no update available, got %q", buf.String())
 	}
@@ -82,7 +82,7 @@ func TestPrintUpdateNotification_NonInteractive(t *testing.T) {
 	}
 
 	// strings.NewReader is not a terminal, so prompt should be skipped
-	PrintUpdateNotification(result, &buf, strings.NewReader(""), false, false, true)
+	PrintUpdateNotification(result, &buf, strings.NewReader(""), false, true)
 
 	output := buf.String()
 	if !strings.Contains(output, "Update available") {
@@ -115,7 +115,7 @@ func TestPrintUpdateNotification_NoColor(t *testing.T) {
 		UpdateAvailable: true,
 	}
 
-	PrintUpdateNotification(result, &buf, strings.NewReader(""), false, false, true)
+	PrintUpdateNotification(result, &buf, strings.NewReader(""), false, true)
 
 	output := buf.String()
 	// Should not contain ANSI escape codes
@@ -137,8 +137,8 @@ func TestPrintUpdateNotification_DeclineUpgrade(t *testing.T) {
 	}
 
 	// Simulate typing "n" - but since strings.NewReader is not a terminal,
-	// the prompt won't appear. Test that skipConfirm=false + non-terminal = no prompt.
-	PrintUpdateNotification(result, &buf, strings.NewReader("n\n"), false, false, true)
+	// the prompt won't appear. Test that a non-terminal stdin gets no prompt.
+	PrintUpdateNotification(result, &buf, strings.NewReader("n\n"), false, true)
 
 	output := buf.String()
 	if strings.Contains(output, "Upgrading") {
