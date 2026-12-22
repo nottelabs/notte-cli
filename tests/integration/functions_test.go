@@ -166,6 +166,21 @@ func TestFunctionsDownloadErrorOmitsThePresignedQuery(t *testing.T) {
 	}
 	defer cleanupFunction(t, createResp.FunctionID)
 
+	result = runCLIWithEnv(t, storageUnreachableEnv(t),
+		"functions", "download", filepath.Join(t.TempDir(), "code.py"), "--function-id", createResp.FunctionID)
+	requireFailure(t, result)
+	output := result.Stdout + result.Stderr
+	if !strings.Contains(output, "failed to download function") || !strings.Contains(output, createResp.FunctionID) {
+		t.Fatalf("Expected the download error to name the function's code object, got: %s", output)
+	}
+	requireNoPresignedQuery(t, output)
+}
+
+// storageUnreachableEnv sends HTTPS requests through a proxy that refuses
+// connections, except to the API, so the CLI reaches the API but every
+// presigned storage download fails as on a broken network.
+func storageUnreachableEnv(t *testing.T) map[string]string {
+	t.Helper()
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -180,16 +195,15 @@ func TestFunctionsDownloadErrorOmitsThePresignedQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	result = runCLIWithEnv(t, map[string]string{
+	return map[string]string{
 		"HTTPS_PROXY": deadProxy, "https_proxy": deadProxy,
 		"NO_PROXY": api.Hostname(), "no_proxy": api.Hostname(),
-	}, "functions", "download", filepath.Join(t.TempDir(), "code.py"), "--function-id", createResp.FunctionID)
-	requireFailure(t, result)
-	output := result.Stdout + result.Stderr
-	if !strings.Contains(output, "failed to download function") || !strings.Contains(output, createResp.FunctionID) {
-		t.Fatalf("Expected the download error to name the function's code object, got: %s", output)
 	}
+}
+
+// requireNoPresignedQuery fails when output holds a presigned URL's query.
+func requireNoPresignedQuery(t *testing.T, output string) {
+	t.Helper()
 	for _, query := range []string{"X-Amz-Signature", "X-Amz-Credential", "X-Amz-Security-Token", "Signature="} {
 		if strings.Contains(output, query) {
 			t.Fatalf("The download error holds the presigned query (%s)", query)

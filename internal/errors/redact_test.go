@@ -20,8 +20,12 @@ func TestRedactURLDropsQueryFragmentAndUserinfo(t *testing.T) {
 		"\t https://files.test/a\n?SECRET \x00":                                           "https://files.test/a",
 		"https://files.test/a%3Fb?SECRET":                                                 "https://files.test/a%3Fb",
 		"https://[::1]:9000/a?SECRET":                                                     "https://[::1]:9000/a",
-		"//user:SECRET@files.test/a?SECRET":                                               "//files.test/a", // pragma: allowlist secret
-		"user:SECRET@files.test/a?SECRET":                                                 "files.test/a",   // pragma: allowlist secret
+		"//user:SECRET@files.test/a?SECRET":                                               "//files.test/a",         // pragma: allowlist secret
+		"user:SECRET@files.test/a?SECRET":                                                 "files.test/a",           // pragma: allowlist secret
+		`https://user:pa\ss@files.test/a?SECRET`:                                          "https://files.test/a",   // pragma: allowlist secret
+		`https://user:SECRET\x@files.test\a/b`:                                            `https://files.test\a/b`, // pragma: allowlist secret
+		`https://evil.test\@files.test/a`:                                                 "https://files.test/a",
+		"https://files.test/a@b/c?SECRET":                                                 "https://files.test/a@b/c",
 		"https://files.test/a":                                                            "https://files.test/a",
 	}
 	for raw, want := range cases {

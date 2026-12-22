@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -181,6 +182,73 @@ func TestSessionsNetwork(t *testing.T) {
 	result = runCLI(t, "sessions", "network", "--session-id", sessionID)
 	requireSuccess(t, result)
 	t.Log("Successfully retrieved network logs")
+}
+
+// Failed network log and replay downloads name the stored object without the
+// presigned URL's query. The API answers; only the storage requests fail.
+func TestSessionsDownloadErrorsOmitThePresignedQuery(t *testing.T) {
+	result := runCLI(t, "sessions", "start")
+	requireSuccess(t, result)
+	var startResp struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &startResp); err != nil || startResp.SessionID == "" {
+		t.Fatalf("Failed to parse session start response: %v: %s", err, result.Stdout)
+	}
+	sessionID := startResp.SessionID
+	defer cleanupSession(t, sessionID)
+
+	time.Sleep(2 * time.Second)
+	result = runCLIWithTimeout(t, 120*time.Second, "page", "goto", "https://example.com", "--session-id", sessionID)
+	requireSuccess(t, result)
+	// Network logs record XHR and fetch requests: make one.
+	result = runCLIWithTimeout(t, 120*time.Second, "page", "eval-js",
+		"fetch('https://example.com/?network-log').then(r => r.status)", "--session-id", sessionID)
+	requireSuccess(t, result)
+	result = runCLI(t, "sessions", "stop", "--session-id", sessionID)
+	requireSuccess(t, result)
+
+	unreachable := storageUnreachableEnv(t)
+
+	// Network log batches are uploaded when the session stops: wait until one
+	// can be downloaded, then fail its download.
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		result = runCLI(t, "sessions", "network", "--session-id", sessionID, "--path", t.TempDir())
+		requireSuccess(t, result)
+		if !strings.Contains(result.Stdout, `"count": 0`) && !strings.Contains(result.Stdout, `"count":0`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("No network log batch to download: %s", result.Stdout)
+		}
+		time.Sleep(5 * time.Second)
+	}
+	result = runCLIWithEnv(t, unreachable, "sessions", "network", "--session-id", sessionID, "--path", t.TempDir())
+	requireFailure(t, result)
+	output := result.Stdout + result.Stderr
+	if !strings.Contains(output, "failed to download") {
+		t.Fatalf("Expected a network log download error, got: %s", output)
+	}
+	requireNoPresignedQuery(t, output)
+
+	// The replay is ready a little after the stop; until then the API answers
+	// with an error of its own, not a download error.
+	deadline = time.Now().Add(120 * time.Second)
+	for {
+		result = runCLIWithEnvAndTimeout(t, unreachable, 120*time.Second,
+			"sessions", "replay", "--session-id", sessionID, "--path", filepath.Join(t.TempDir(), "replay.mp4"))
+		requireFailure(t, result)
+		output = result.Stdout + result.Stderr
+		if strings.Contains(output, "failed to download replay video") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("The replay never reached its download: %s", output)
+		}
+		time.Sleep(5 * time.Second)
+	}
+	requireNoPresignedQuery(t, output)
 }
 
 func TestSessionsList(t *testing.T) {

@@ -19,9 +19,14 @@ var (
 // credential: its signature sits in the query (X-Amz-Signature=...,
 // Signature=..., token=...), and a URL's userinfo is a password. Whoever reads
 // an error that holds the whole URL, in a terminal or a CI log, can fetch the
-// object until it expires. `\` separates the authority like `/` does and tabs
-// and newlines are removed, as a browser reads the URL, so no spelling of it
-// keeps its query or userinfo.
+// object until it expires. Tabs and newlines are removed first, as a browser
+// does.
+//
+// Everything before the last `@` that precedes the first `/` is treated as
+// userinfo and dropped, even past a `\` (which a browser reads as `/` in an
+// http(s) URL), so a password holding a `\` is dropped whole. Dropping too
+// much only names the object less exactly (`https://evil.test\@good.test/x`
+// becomes `https://good.test/x`); keeping part of a password would print it.
 func RedactURL(rawURL string) string {
 	raw := tabOrNewline.ReplaceAllString(strings.TrimFunc(rawURL, func(r rune) bool { return r <= ' ' }), "")
 	// Cut at the first `?` or `#`: whatever a parser reads as the query or
@@ -38,14 +43,15 @@ func RedactURL(rawURL string) string {
 		head, rest = "", base
 	}
 	after := strings.TrimLeft(rest, `/\`)
-	authority, path := after, ""
-	if i := strings.IndexAny(after, `/\`); i >= 0 {
-		authority, path = after[:i], after[i:]
+	slashes := rest[:len(rest)-len(after)]
+	userinfoRegion := after
+	if i := strings.Index(after, "/"); i >= 0 {
+		userinfoRegion = after[:i]
 	}
-	if i := strings.LastIndex(authority, "@"); i >= 0 {
-		authority = authority[i+1:]
+	if i := strings.LastIndex(userinfoRegion, "@"); i >= 0 {
+		after = after[i+1:]
 	}
-	return head + rest[:len(rest)-len(after)] + authority + path
+	return head + slashes + after
 }
 
 // RedactURLError returns the *url.Error that err is, as net/http returns it,
