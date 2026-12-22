@@ -19,12 +19,14 @@ import (
 // terminalPayload holds sequences a hostile page could use: clear the screen
 // and move the cursor (CSI), set the window title, rewrite the clipboard and
 // hide a link behind innocent text (OSC), a C1 CSI, a carriage return that
-// overwrites the line, a DEL and a bell.
+// overwrites the line, a DEL and a bell, and an 8-bit OSC ended by an 8-bit ST.
+// The 8-bit controls are written as JSON escapes; the CLI gets the code points.
 const terminalPayload = `safe\u001b[2J\u001b[Htext` +
 	`\u001b]0;pwned\u0007` +
 	`\u001b]52;c;ZWNobyBwd25lZA==\u001b\\` +
 	`\u001b]8;;https://attacker.example/\u001b\\click\u001b]8;;\u001b\\` +
 	`\u009b31m` +
+	`\u009d0;c1title\u009c` +
 	`\rover\u007f\u0007` +
 	`\ttabbed` +
 	`&#x1b;[2Jentity`
@@ -32,8 +34,8 @@ const terminalPayload = `safe\u001b[2J\u001b[Htext` +
 // rawControls must never reach the terminal. strippedText is what stripping
 // the payload's sequences removes; JSON views show it escaped instead.
 var (
-	rawControls  = []string{"\x1b", "\x07", "\r", "\x7f", "\u009b", "\u009d"}
-	strippedText = []string{"attacker.example", "ZWNobyBwd25lZA==", "pwned"}
+	rawControls  = []string{"\x1b", "\x07", "\r", "\x7f", "\u009b", "\u009d", "\u009c"}
+	strippedText = []string{"attacker.example", "ZWNobyBwd25lZA==", "pwned", "c1title"}
 )
 
 func requireNoTerminalControl(t *testing.T, out string) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -262,5 +263,85 @@ func TestSessionStatus_StripsTerminalControls(t *testing.T) {
 	requireNoControls(t, stdout)
 	if !strings.Contains(stdout, "page crashed: "+hostileTextStripped) {
 		t.Errorf("error missing:\n%q", stdout)
+	}
+}
+
+// The forms a sender could try next: 8-bit (C1) controls, every string
+// terminator, a lone ESC, and escapes nested in a link's label. Each goes in
+// an email's subject, sender, body and attachment name; the only escape
+// sequence left is the CLI's own link to the attachment.
+func TestRender_EmailEscapeVariants(t *testing.T) {
+	variants := map[string]string{
+		"C1 CSI":                    "\u009b2J\u009b31m",
+		"C1 OSC ended by C1 ST":     "\u009d52;c;ZWNobw==\u009c",
+		"C1 OSC ended by BEL":       "\u009d0;pwned\a",
+		"OSC ended by ESC ST":       "\x1b]0;pwned\x1b\\",
+		"OSC ended by BEL":          "\x1b]52;c;ZWNobw==\a",
+		"OSC ended by C1 ST":        "\x1b]8;;https://attacker.example/\u009c",
+		"unterminated OSC":          "\x1b]8;;https://attacker.example/",
+		"DCS and APC":               "\x1bPq#0\x1b\\\x1b_pwned\x1b\\\u0090q\u009c",
+		"bare ESC before a newline": "\x1b\n",
+		"bare ESC then a letter":    "\x1bc",
+		"charset selection":         "\x1b(0",
+		"link with escapes in its label": "\x1b]8;;https://attacker.example/\x1b\\" +
+			"\x1b[1m\u009b4mclick\x1b]0;pwned\a\x1b]8;;\x1b\\",
+		"C1 controls alone": "\u0085\u008d\u009a",
+		"DEL, BEL, CR":      "\x7f\a\r",
+	}
+	for name, variant := range variants {
+		t.Run(name, func(t *testing.T) {
+			textMode(t)
+			t.Setenv("FORCE_HYPERLINK", "1")
+			field := "before" + variant + "after"
+			address := "a@example.com"
+			emails := []api.EmailResponse{{
+				EmailId: "e-1", Subject: field, SenderName: &field, SenderEmail: &address, TextContent: &field, CreatedAt: at(1),
+				Attachments: &[]api.EmailAttachment{{Filename: field + ".pdf", DownloadUrl: "https://files.example/1", SizeBytes: 10}},
+			}}
+			stdout, _ := testutil.CaptureOutput(func() {
+				if err := render(&emails); err != nil {
+					t.Fatal(err)
+				}
+			})
+			ownLink := regexp.MustCompile("\x1b\\]8;;https://files\\.example/1\x1b\\\\[^\x1b]*\x1b\\]8;;\x1b\\\\")
+			rest := ownLink.ReplaceAllString(stdout, "")
+			if strings.Count(stdout, "\x1b]8;;") != 2 || strings.ContainsAny(rest, "\x1b\a\r\x7f") || strings.ContainsFunc(rest, func(r rune) bool { return r >= 0x80 && r <= 0x9f }) {
+				t.Errorf("controls left besides the attachment's own link:\n%q", stdout)
+			}
+			// An OSC with no terminator loses only its introducer, so what
+			// follows stays on screen as plain text, as in errors since #297.
+			if name != "unterminated OSC" {
+				requireAbsent(t, stdout, []string{"attacker.example", "ZWNobw==", "pwned"})
+			}
+			if strings.Count(stdout, "before") != 4 || strings.Count(stdout, "after") != 4 {
+				t.Errorf("visible text lost:\n%q", stdout)
+			}
+		})
+	}
+}
+
+// Status lines quote the API too: a login code and link, an error, an address.
+func TestPrintInfoAndResult_StripTerminalControls(t *testing.T) {
+	textMode(t)
+	stdout, _ := testutil.CaptureOutput(func() {
+		PrintInfo("Visit https://console.example/device and check the code " + hostileText)
+		if err := PrintResult("Tunnel works: left from "+hostileText, map[string]any{"exit": hostileText}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	requireNoControls(t, stdout)
+	if strings.Count(stdout, hostileTextStripped) != 2 {
+		t.Errorf("message text lost:\n%q", stdout)
+	}
+
+	withFormat(t, "json")
+	stdout, _ = testutil.CaptureOutput(func() {
+		if err := PrintResult("left from "+hostileText, map[string]any{"exit": hostileText}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	var got map[string]string
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil || got["exit"] != hostileText || got["message"] != "left from "+hostileText {
+		t.Errorf("JSON output changed the data: %v\n%q", err, stdout)
 	}
 }

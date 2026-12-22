@@ -1787,7 +1787,7 @@ func runSessionSteps(cmd *cobra.Command, args []string) error {
 	}
 	// Stdout stays the API's page; how to read the next one goes to stderr.
 	if resp.JSON200 != nil && resp.JSON200.NextCursor != nil && *resp.JSON200.NextCursor != "" {
-		_, _ = fmt.Fprintf(os.Stderr, "More steps: add --cursor %s\n", *resp.JSON200.NextCursor)
+		_, _ = fmt.Fprintf(os.Stderr, "More steps: add --cursor %s\n", output.StripControls(*resp.JSON200.NextCursor))
 	}
 	return nil
 }

@@ -159,3 +159,12 @@ func TestTextFormatter_PrintErrorStripsControls(t *testing.T) {
 		t.Errorf("got %q", errBuf.String())
 	}
 }
+
+// A lone ESC or 8-bit control at the very end of a field is dropped too.
+func TestSanitize_TrailingControls(t *testing.T) {
+	for _, in := range []string{"code 204815\x1b", "code 204815\u009b", "code 204815\u009d", "code 204815\x1b]"} {
+		if got := Sanitize(in); got != "code 204815" {
+			t.Errorf("Sanitize(%q) = %q", in, got)
+		}
+	}
+}

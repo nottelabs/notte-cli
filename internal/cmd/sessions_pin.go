@@ -113,7 +113,7 @@ func pickSession(in io.Reader, out io.Writer, sessions []api.SessionResponse, cu
 	text := &output.TextFormatter{Writer: out, NoColor: formatter == nil || formatter.NoColor}
 
 	rows := make([][]string, 0, len(sessions))
-	for i, session := range sessions {
+	for i, session := range output.Sanitize(sessions) {
 		pinned := ""
 		if session.SessionId == current {
 			pinned = "pinned"
@@ -323,7 +323,7 @@ func renderPinMenu(sessions []api.SessionResponse, cursor int, current string, n
 	var b strings.Builder
 	text := &output.TextFormatter{Writer: &b, NoColor: noColor}
 	b.WriteString("\x1b[2K" + text.Faint("Pin a session  ↑/↓ move · enter pin · esc cancel") + "\r\n")
-	for i, session := range sessions {
+	for i, session := range output.Sanitize(sessions) {
 		line := fmt.Sprintf("%s   %s", session.SessionId, relativeTime(session.CreatedAt.Time, now))
 		if session.SessionId == current {
 			line += "   " + text.Faint("pinned")
