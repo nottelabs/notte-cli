@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestErrorParsing_InvalidBrowserType tests that validation errors show proper messages
@@ -194,4 +195,44 @@ func TestErrorParsing_AdvancedStealthNotEnabled(t *testing.T) {
 	if strings.Contains(message, "authentication error") {
 		t.Errorf("error = %q, must not call it an authentication error", message)
 	}
+}
+
+// TestErrorParsing_ClosedSession: a page action on a stopped session shows the
+// API's explanation and next step, not only the "Session closed" label.
+func TestErrorParsing_ClosedSession(t *testing.T) {
+	result := runCLI(t, "sessions", "start")
+	requireSuccess(t, result)
+
+	var startResp struct {
+		SessionID string `json:"session_id"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &startResp); err != nil {
+		t.Fatalf("Failed to parse session start response: %v", err)
+	}
+	sessionID := startResp.SessionID
+	defer cleanupSession(t, sessionID)
+
+	result = runCLI(t, "sessions", "stop", "--session-id", sessionID)
+	requireSuccess(t, result)
+
+	// Right after the stop, the session can still be saving its profile and
+	// closing (409): wait until it is closed.
+	deadline := time.Now().Add(60 * time.Second)
+	for {
+		result = runCLIWithTimeout(t, 120*time.Second, "page", "goto", "https://example.com", "--session-id", sessionID)
+		requireFailure(t, result)
+		if !containsString(result.Stderr, "409") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
+
+	if !containsString(result.Stderr, "410") {
+		t.Errorf("Error should name the status 410, got: %s", result.Stderr)
+	}
+	if !containsString(result.Stderr, "is closed") || !containsString(result.Stderr, "start a new session") {
+		t.Errorf("Error should say the session is closed and to start a new one, got: %s", result.Stderr)
+	}
+
+	t.Logf("Got expected error message: %s", result.Stderr)
 }
