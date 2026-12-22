@@ -147,3 +147,22 @@ func TestInstructedScrapeTextOutputStripsTerminalEscapes(t *testing.T) {
 		t.Errorf("error message lost, got:\n%q", result.Stderr)
 	}
 }
+
+func TestObserveTextOutputStripsTerminalEscapes(t *testing.T) {
+	const session = "sess_terminal_escapes"
+	api := fakeAPI(t, "/sessions/"+session+"/page/observe", `{
+		"metadata": {"title": "`+terminalPayload+`", "url": "https://example.com/`+terminalPayload+`",
+			"tabs": [{"tab_id": 0, "title": "`+terminalPayload+`", "url": "https://example.com/`+terminalPayload+`"},
+				{"tab_id": 1, "title": "`+terminalPayload+`", "url": "https://docs.example.com/`+terminalPayload+`"}],
+			"viewport": {"scroll_x": 0, "scroll_y": 0, "viewport_width": 1280, "viewport_height": 900, "total_width": 1280, "total_height": 900}},
+		"screenshot": {}, "started_at": "2026-11-13T10:00:00Z", "ended_at": "2026-11-13T10:00:01Z",
+		"space": {"description": "L1[:]<a href=\"/x\">`+terminalPayload+`</a>\nI1[:]<input type=\"text\" name=\"q\"></input>", "interaction_actions": []},
+		"element_states": {"I1": {"value": "`+terminalPayload+`", "invalid": true, "error": "`+terminalPayload+`"}}
+	}`)
+	result := runTextCLI(t, api.URL, map[string]string{"NOTTE_SESSION_ID": session}, "page", "observe")
+	requireSuccess(t, result)
+	requireNoTerminalControl(t, result.Stdout)
+	if !strings.Contains(result.Stdout, `L1[:]<a href="/x">safetext`) || !strings.Contains(result.Stdout, "\ttabbed") {
+		t.Errorf("observation text lost, got:\n%q", result.Stdout)
+	}
+}

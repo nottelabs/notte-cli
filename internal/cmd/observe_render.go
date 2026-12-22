@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 )
 
 // An observation's description lists the page's interactive elements, one per
@@ -24,6 +25,9 @@ import (
 //	B4[:]<button mixed>Bold</button>
 //
 // State that the description already shows is not written twice.
+//
+// Titles, URLs, element text and live values come from the page, so each one
+// loses its terminal control sequences before it is written (stripPageText).
 
 // stateFlags are the boolean states written as bare attributes, in this order.
 var stateFlags = []string{"checked", "mixed", "pressed", "selected", "expanded", "filled", "invalid"}
@@ -38,12 +42,12 @@ var elementLine = regexp.MustCompile(`^([A-Za-z]+[0-9]+)\[:\]<([A-Za-z][A-Za-z0-
 func renderObservation(obs *api.Observation) string {
 	var b strings.Builder
 	meta := obs.Metadata
-	header := strings.TrimSpace(meta.Title)
-	if meta.Url != "" {
+	header := strings.TrimSpace(stripPageText(meta.Title))
+	if url := stripPageText(meta.Url); url != "" {
 		if header != "" {
 			header += " - "
 		}
-		header += meta.Url
+		header += url
 	}
 	if header != "" {
 		b.WriteString(header + "\n")
@@ -62,7 +66,7 @@ func renderObservation(obs *api.Observation) string {
 			if matching == 1 && tab.Url == meta.Url {
 				marker = "*"
 			}
-			fmt.Fprintf(&b, "  %s %d %s - %s\n", marker, tab.TabId, strings.TrimSpace(tab.Title), tab.Url)
+			fmt.Fprintf(&b, "  %s %d %s - %s\n", marker, tab.TabId, strings.TrimSpace(stripPageText(tab.Title)), stripPageText(tab.Url))
 		}
 	}
 	if line := viewportLine(meta.Viewport); line != "" {
@@ -71,9 +75,12 @@ func renderObservation(obs *api.Observation) string {
 	if b.Len() > 0 {
 		b.WriteString("\n")
 	}
-	b.WriteString(mergeElementStates(obs.Space.Description, decodeElementStates(obs.ElementStates)))
+	b.WriteString(mergeElementStates(stripPageText(obs.Space.Description), decodeElementStates(obs.ElementStates)))
 	return strings.TrimRight(b.String(), "\n")
 }
+
+// stripPageText removes the terminal control sequences of text that came from the page.
+func stripPageText(s string) string { return apierrors.StripTerminalControls(s) }
 
 // viewportLine says which part of a page taller than the viewport is shown,
 // so that the content above and below it (listed without ids) can be scrolled
@@ -176,11 +183,12 @@ func withState(line string, tagStart int, tag string, state api.ElementState) st
 			attrs = removeAttribute(attrs, flag)
 		}
 	}
-	if s := deref(state.Sort); s != "" && !present("sort") && !present("aria_sort") {
+	if s := stripPageText(deref(state.Sort)); s != "" && !present("sort") && !present("aria_sort") {
 		add = append(add, fmt.Sprintf("sort=%q", s))
 	}
 
 	value, known := liveValue(tag, inputType, state)
+	value = stripPageText(value)
 	switch {
 	case !known:
 	case value == "":
@@ -192,7 +200,7 @@ func withState(line string, tagStart int, tag string, state api.ElementState) st
 		// the served value, not what the field holds now
 		attrs = replaceAttribute(attrs, "value", quote(cutValue(value, isTrue(state.ValueTruncated))))
 	}
-	if msg := deref(state.Error); msg != "" && !present("error") {
+	if msg := stripPageText(deref(state.Error)); msg != "" && !present("error") {
 		if isTrue(state.ErrorTruncated) {
 			msg += "..."
 		}
