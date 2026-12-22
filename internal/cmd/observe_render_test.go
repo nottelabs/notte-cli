@@ -225,3 +225,29 @@ func TestMergeElementStatesKeepsTheAPIsMixedToggle(t *testing.T) {
 		t.Errorf("got %s, want it unchanged", got)
 	}
 }
+
+func TestRenderObservationStripsTerminalControls(t *testing.T) {
+	// Titles, URLs, element text and live values all come from the page.
+	obs := observation(t, `{
+		"metadata": {"title": "Home\u001b]52;c;ZWNobyBwd25lZA==\u0007", "url": "https://example.com/\u001b[2J\u001b[H",
+			"tabs": [{"tab_id": 0, "title": "Home\u001b]52;c;ZWNobyBwd25lZA==\u0007", "url": "https://example.com/\u001b[2J\u001b[H"},
+				{"tab_id": 1, "title": "Docs\u001b]0;pwned\u0007", "url": "https://docs.example.com/\u009b31m"}],
+			"viewport": {"scroll_x": 0, "scroll_y": 0, "viewport_width": 1280, "viewport_height": 900, "total_width": 1280, "total_height": 900}},
+		"screenshot": {}, "started_at": "2026-11-13T10:00:00Z", "ended_at": "2026-11-13T10:00:01Z",
+		"space": {"description": "L1[:]<a href=\"/x\">\u001b]8;;https://attacker.example/\u001b\\click\u001b]8;;\u001b\\</a>\nI1[:]<input type=\"text\" name=\"q\"></input>\n_[:]over\rwrite\u007f\ttab", "interaction_actions": []},
+		"element_states": {"I1": {"value": "typed\u001b[2J", "invalid": true, "error": "bad\u001b]0;pwned\u0007"}}
+	}`)
+	want := strings.Join([]string{
+		`Home - https://example.com/`,
+		`Tabs (2):`,
+		`  * 0 Home - https://example.com/`,
+		`    1 Docs - https://docs.example.com/`,
+		``,
+		`L1[:]<a href="/x">click</a>`,
+		`I1[:]<input type="text" name="q" invalid value="typed" error="bad"></input>`,
+		"_[:]overwrite\ttab",
+	}, "\n")
+	if got := renderObservation(obs); got != want {
+		t.Errorf("got:\n%q\nwant:\n%q", got, want)
+	}
+}
