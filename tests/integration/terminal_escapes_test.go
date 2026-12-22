@@ -236,3 +236,23 @@ func TestFilesListTextOutputStripsTerminalEscapes(t *testing.T) {
 		t.Errorf("file name lost, got:\n%q", result.Stdout)
 	}
 }
+
+// A function's log lines hold whatever it printed, page text included, and
+// `--wait` streams them to stderr; its result is printed when the run ends.
+func TestFunctionRunWaitTextOutputStripsTerminalEscapes(t *testing.T) {
+	const function, run = "fn_terminal_escapes", "run_terminal_escapes"
+	api := fakeAPI(t, "/functions/"+function+"/runs/"+run, `{"function_id":"`+function+`","function_run_id":"`+run+`","status":"closed",`+
+		`"created_at":"2026-12-22T09:00:00Z","updated_at":"2026-12-22T09:00:05Z",`+
+		`"logs":["visited `+terminalPayload+`","second line"],"result":"done `+terminalPayload+`"}`)
+	result := runTextCLI(t, api.URL, map[string]string{"FORCE_HYPERLINK": "0"},
+		"functions", "run-metadata", "--wait", "--function-id", function, "--run-id", run)
+	requireSuccess(t, result)
+	requireNoTerminalControl(t, result.Stderr)
+	requireNoTerminalControl(t, result.Stdout)
+	if !strings.Contains(result.Stderr, "visited safetext") || !strings.Contains(result.Stderr, "\ttabbed") || !strings.Contains(result.Stderr, "second line") {
+		t.Errorf("log lines lost, got:\n%q", result.Stderr)
+	}
+	if !strings.Contains(result.Stdout, "done safetext") {
+		t.Errorf("result lost, got:\n%q", result.Stdout)
+	}
+}
