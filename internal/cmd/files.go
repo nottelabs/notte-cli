@@ -160,12 +160,7 @@ func resolveDownloadOutputPath(outputPath string) (string, error) {
 }
 
 func downloadFileWithContext(ctx context.Context, fileURL, outputPath string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, fileURL, nil)
-	if err != nil {
-		return fmt.Errorf("failed to create download request: %w", err)
-	}
-
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := getPresigned(ctx, http.DefaultClient, fileURL)
 	if err != nil {
 		return err
 	}
