@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	"github.com/nottelabs/notte-cli/internal/output"
 )
 
 const functionPollInterval = 2 * time.Second
@@ -210,7 +211,8 @@ func waitFunction(ctx context.Context, client *api.NotteClient, id, runID string
 		}
 		if !noStream && run.Logs != nil {
 			for ; logsPrinted < len(*run.Logs); logsPrinted++ {
-				_, _ = fmt.Fprintln(os.Stderr, (*run.Logs)[logsPrinted])
+				// Log lines hold whatever the function printed, page text included.
+				_, _ = fmt.Fprintln(os.Stderr, output.StripControls((*run.Logs)[logsPrinted]))
 			}
 		}
 		switch run.Status {

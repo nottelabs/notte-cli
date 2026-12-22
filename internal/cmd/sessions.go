@@ -669,6 +669,7 @@ func fillViewerURLs(ctx context.Context, client *api.NotteClient, sessions []api
 // printSessionList shows one session per row. The current session, which
 // commands use when --session-id is omitted, is marked with "*".
 func printSessionList(text *output.TextFormatter, sessions []api.SessionResponse, more bool, current string, now time.Time) error {
+	sessions = output.Sanitize(sessions)
 	headers := []string{" ", sessionsHeader(len(sessions), more), "STATUS", "LAST ACTIVE", "CREATED", "VIEWER"}
 	rows := make([][]string, 0, len(sessions))
 	for _, session := range sessions {
@@ -706,6 +707,7 @@ func sessionViewer(session api.SessionResponse) string {
 }
 
 func printStartedSessions(text *output.TextFormatter, sessions []api.SessionResponse, spinUps []time.Duration) error {
+	sessions = output.Sanitize(sessions)
 	headers := []string{" ", sessionsHeader(len(sessions), false), "STATUS", "SPIN-UP", "VIEWER"}
 	rows := make([][]string, 0, len(sessions))
 	for i, session := range sessions {
@@ -1049,6 +1051,7 @@ func printSessionStarted(session *api.SessionResponse, spinUp time.Duration) err
 	if !ok || session == nil {
 		return render(session)
 	}
+	session = output.Sanitize(session)
 
 	var browser []string
 	first := "chromium"
@@ -1610,6 +1613,7 @@ func printNetworkURLs(logs *api.NetworkLogsResponse) error {
 	if text == nil {
 		return nil
 	}
+	logs = output.Sanitize(logs)
 	var urls []string
 	for _, batch := range logs.Batches {
 		if batch.DownloadUrl != nil && *batch.DownloadUrl != "" {
@@ -1783,7 +1787,7 @@ func runSessionSteps(cmd *cobra.Command, args []string) error {
 	}
 	// Stdout stays the API's page; how to read the next one goes to stderr.
 	if resp.JSON200 != nil && resp.JSON200.NextCursor != nil && *resp.JSON200.NextCursor != "" {
-		_, _ = fmt.Fprintf(os.Stderr, "More steps: add --cursor %s\n", *resp.JSON200.NextCursor)
+		_, _ = fmt.Fprintf(os.Stderr, "More steps: add --cursor %s\n", output.StripControls(*resp.JSON200.NextCursor))
 	}
 	return nil
 }
@@ -1819,9 +1823,10 @@ func runSessionFunctionCode(cmd *cobra.Command, args []string) error {
 		return render(resp.JSON200)
 	}
 
-	// Text mode: just print the Python script
+	// Text mode: just print the Python script, without terminal controls a
+	// page could have put in it (-o json has it byte for byte)
 	if resp.JSON200 != nil {
-		fmt.Println(resp.JSON200.PythonScript)
+		fmt.Println(output.StripControls(resp.JSON200.PythonScript))
 	}
 
 	return nil
@@ -1857,9 +1862,10 @@ func runSessionCode(cmd *cobra.Command, args []string) error {
 		return render(resp.JSON200)
 	}
 
-	// Text mode: just print the Python script
+	// Text mode: just print the Python script, without terminal controls a
+	// page could have put in it (-o json has it byte for byte)
 	if resp.JSON200 != nil {
-		fmt.Println(resp.JSON200.PythonScript)
+		fmt.Println(output.StripControls(resp.JSON200.PythonScript))
 	}
 
 	return nil

@@ -17,6 +17,7 @@ import (
 
 	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/credentials"
+	"github.com/nottelabs/notte-cli/internal/output"
 )
 
 // Page command flags
@@ -70,7 +71,7 @@ func printExecuteResponse(resp *api.ApiExecutionResponse) error {
 	}
 
 	// Print message
-	fmt.Println(resp.Message)
+	fmt.Println(output.StripControls(resp.Message))
 
 	// Print data if non-nil
 	if resp.Data != nil {
@@ -912,7 +913,8 @@ The JavaScript code is executed in the context of the page's main frame.
 
 The evaluated value is printed alone on stdout (objects and arrays as JSON, a JS
 null as "null"), so it pipes straight into jq or a shell variable; the status
-line goes to stderr. Use -o json for the full execution result.
+line goes to stderr. Terminal control sequences in the value are removed, as
+the page wrote it; use -o json for the full execution result, byte for byte.
 
 Examples:
   notte page eval-js "document.title"
@@ -969,9 +971,11 @@ func runPageEvalJs(cmd *cobra.Command, args []string) error {
 	// into jq or a shell variable without post-processing, and a JS value that is
 	// legitimately empty still prints an (empty) line instead of vanishing behind
 	// a success banner. The status line goes to stderr so stdout stays the value.
-	_, _ = fmt.Fprintln(os.Stderr, result.Message)
+	// The value comes from the page, so terminal controls are stripped from it
+	// even when piped, as scrape text is; -o json has it byte for byte.
+	_, _ = fmt.Fprintln(os.Stderr, output.StripControls(result.Message))
 	if result.Data != nil {
-		fmt.Println(result.Data.Markdown)
+		fmt.Println(output.StripControls(result.Data.Markdown))
 	}
 	return nil
 }

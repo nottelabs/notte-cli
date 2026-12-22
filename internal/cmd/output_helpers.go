@@ -20,7 +20,10 @@ func IsJSONOutput() bool {
 
 // PrintInfo prints an informational message to stdout in text mode,
 // or to stderr in JSON mode to keep stdout clean for machine parsing.
+// Messages quote the API (a login code, an error), so terminal controls are
+// stripped from them.
 func PrintInfo(message string) {
+	message = output.StripControls(message)
 	if IsJSONOutput() {
 		_, _ = fmt.Fprintln(os.Stderr, message)
 		return
@@ -44,7 +47,9 @@ func PrintResult(message string, data map[string]any) error {
 	if message == "" {
 		return nil
 	}
-	_, err := fmt.Fprintln(os.Stdout, message)
+	// The message quotes the API (names, addresses), so it is printed without
+	// terminal controls. JSON mode above keeps the data as it is.
+	_, err := fmt.Fprintln(os.Stdout, output.StripControls(message))
 	return err
 }
 
@@ -195,6 +200,7 @@ func printSessionStatus(resp *api.SessionResponse) error {
 	if text == nil || resp == nil {
 		return GetFormatter().Print(resp)
 	}
+	resp = output.Sanitize(resp)
 	now := time.Now()
 
 	browser := "chromium"

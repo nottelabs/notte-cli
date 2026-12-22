@@ -15,7 +15,8 @@ import (
 // themselves; this is what every other response falls back to, so it has to
 // read well for data it has never seen: fields get plain-language labels,
 // identifying fields come first, times are relative, and empty fields are
-// left out.
+// left out. Every value and map key is the API's text, so terminal controls in
+// it are stripped (or, in a key, escaped) before it is printed.
 func (f *TextFormatter) Print(data any) error {
 	v := reflect.ValueOf(data)
 	for v.Kind() == reflect.Pointer || v.Kind() == reflect.Interface {
@@ -121,12 +122,12 @@ func (f *TextFormatter) value(v reflect.Value, indent string) (string, string) {
 	case reflect.Invalid:
 		return "", ""
 	case reflect.String:
-		return v.String(), ""
+		return StripControls(v.String()), ""
 	case reflect.Float32, reflect.Float64:
 		return strconv.FormatFloat(v.Float(), 'f', -1, v.Type().Bits()), ""
 	case reflect.Struct:
 		if s, ok := v.Interface().(fmt.Stringer); ok {
-			return s.String(), ""
+			return StripControls(s.String()), ""
 		}
 		return "", f.structBlock(v, indent)
 	case reflect.Map:
@@ -151,7 +152,7 @@ func (f *TextFormatter) value(v reflect.Value, indent string) (string, string) {
 		}
 		return "", strings.Join(blocks, "\n")
 	}
-	return fmt.Sprintf("%v", v.Interface()), ""
+	return StripControls(fmt.Sprintf("%v", v.Interface())), ""
 }
 
 // structBlock renders a struct's exported fields, most identifying first.
@@ -188,7 +189,7 @@ func (f *TextFormatter) mapValue(v reflect.Value, indent string) (string, string
 		if value == "" && nested == "" {
 			continue
 		}
-		out = append(out, row{label: fmt.Sprint(key.Interface()), value: value, nested: nested})
+		out = append(out, row{label: controlsEscaped(fmt.Sprint(key.Interface())), value: value, nested: nested})
 	}
 	return "", f.rows(out, indent)
 }

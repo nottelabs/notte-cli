@@ -38,7 +38,7 @@ func (f *TextFormatter) PrintTable(headers []string, data []map[string]any) erro
 		values := make([]string, len(headers))
 		for i, h := range headers {
 			if v, ok := row[h]; ok {
-				values[i] = fmt.Sprintf("%v", v)
+				values[i] = StripControls(fmt.Sprintf("%v", v))
 			}
 		}
 		_, _ = fmt.Fprintln(w, strings.Join(values, "\t"))
@@ -64,11 +64,14 @@ func (f *TextFormatter) PrintErrorWithFace(err error, face string) {
 	if face != "" {
 		suffix = " " + face
 	}
+	// Error text quotes the API and the page (an action's exception, a
+	// scraped error), so it is printed without terminal controls.
+	clean := StripControls
 
 	// For API errors, display "Error <status>: <message>"
 	if apiErr, ok := err.(*apierrors.APIError); ok && apiErr.Message != "" {
 		errText := f.colorize(fmt.Sprintf("Error %d:", apiErr.StatusCode), termenv.ANSIRed)
-		fmt.Fprintf(os.Stderr, "%s %s%s\n", errText, apiErr.Message, suffix)
+		fmt.Fprintf(os.Stderr, "%s %s%s\n", errText, clean(apiErr.Message), suffix)
 		return
 	}
 
@@ -76,18 +79,18 @@ func (f *TextFormatter) PrintErrorWithFace(err error, face string) {
 	if authErr, ok := err.(*apierrors.AuthError); ok {
 		errText := f.colorize(fmt.Sprintf("Error %d:", authErr.StatusCode), termenv.ANSIRed)
 		if authErr.Message != "" {
-			fmt.Fprintf(os.Stderr, "%s %s - %s%s\n", errText, authErr.Reason, authErr.Message, suffix)
+			fmt.Fprintf(os.Stderr, "%s %s - %s%s\n", errText, clean(authErr.Reason), clean(authErr.Message), suffix)
 		} else {
-			fmt.Fprintf(os.Stderr, "%s %s%s\n", errText, authErr.Reason, suffix)
+			fmt.Fprintf(os.Stderr, "%s %s%s\n", errText, clean(authErr.Reason), suffix)
 		}
 		if authErr.Hint != "" {
-			fmt.Fprintf(os.Stderr, "Hint: %s\n", authErr.Hint)
+			fmt.Fprintf(os.Stderr, "Hint: %s\n", clean(authErr.Hint))
 		}
 		return
 	}
 
 	errText := f.colorize("Error:", termenv.ANSIRed)
-	fmt.Fprintf(os.Stderr, "%s %s%s\n", errText, err.Error(), suffix)
+	fmt.Fprintf(os.Stderr, "%s %s%s\n", errText, clean(err.Error()), suffix)
 }
 
 // Label styles a field label the way the generic key-value output does.
