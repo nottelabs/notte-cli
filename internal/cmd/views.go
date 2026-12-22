@@ -21,10 +21,19 @@ import (
 // for a type without one, the generic labelled output (output.TextFormatter).
 // A new API response therefore prints readably before anyone designs a view
 // for it, and designing one never changes what scripts and agents read.
+//
+// Text mode first strips terminal controls from every string in v: much of
+// what the API returns was written by someone else (a persona's emails and
+// texts, page content, file names), and a view must not pass an escape
+// sequence in it to the terminal. The one exception is a secret's value, which
+// the user stored and which is printed alone to be piped or copied.
 func render(v any) error {
 	text := textFormatter()
 	if text == nil {
 		return GetFormatter().Print(v)
+	}
+	if _, secret := v.(*api.SecretValueResponse); !secret {
+		v = output.Sanitize(v)
 	}
 	now := time.Now()
 	switch x := v.(type) {
@@ -339,7 +348,9 @@ func viewFunctionRun(text *output.TextFormatter, run *api.GetFunctionRunResponse
 		var parsed any
 		if json.Unmarshal([]byte(result), &parsed) == nil {
 			if pretty, err := json.MarshalIndent(parsed, "", "  "); err == nil {
-				result = string(pretty)
+				// Decoding turns \u escapes back into controls; DEL and C1 ones
+				// come out of the encoder raw.
+				result = displayJSON(pretty)
 			}
 		}
 		if _, err := fmt.Fprintf(text.Writer, "\n%s\n%s\n\n", text.Label("Result"), result); err != nil {

@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	"github.com/nottelabs/notte-cli/internal/output"
 )
 
 func init() { rootCmd.AddCommand(newPaymentCommand()) }
@@ -253,7 +254,7 @@ func waitPayment(cmd *cobra.Command, ctx context.Context, client *api.NotteClien
 			}
 		}
 		if instructions != "" && instructions != lastInstructions {
-			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), instructions)
+			_, _ = fmt.Fprintln(cmd.ErrOrStderr(), output.StripControls(instructions))
 			lastInstructions = instructions
 		}
 		switch result.Status {

@@ -221,6 +221,7 @@ func shortSHA(sha string) string {
 }
 
 func viewFunctionGit(text *output.TextFormatter, id string, status *api.FunctionGitStatus) error {
+	status = output.Sanitize(status)
 	if status == nil || !status.Linked {
 		if err := printDetails(text, "Function "+id, [][2]string{
 			{"GitHub", "not linked"},
@@ -268,6 +269,7 @@ func viewFunctionGit(text *output.TextFormatter, id string, status *api.Function
 }
 
 func viewFunctionPullRequest(text *output.TextFormatter, id string, pullRequest *api.FunctionGitPullRequest) error {
+	pullRequest = output.Sanitize(pullRequest)
 	verb := "Updated"
 	if pullRequest.Created {
 		verb = "Opened"

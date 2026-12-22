@@ -195,6 +195,7 @@ func printSessionStatus(resp *api.SessionResponse) error {
 	if text == nil || resp == nil {
 		return GetFormatter().Print(resp)
 	}
+	resp = output.Sanitize(resp)
 	now := time.Now()
 
 	browser := "chromium"
