@@ -258,3 +258,35 @@ func TestFunctionRunWaitTextOutputStripsTerminalEscapes(t *testing.T) {
 		t.Errorf("result lost, got:\n%q", result.Stdout)
 	}
 }
+
+// `notte login` prints the API's link and code as status lines before it waits
+// for approval. The stand-in API denies the login at the first poll, so the
+// command ends without saving a key.
+func TestLoginStatusTextOutputStripsTerminalEscapes(t *testing.T) {
+	api := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/auth/device/code":
+			_, _ = w.Write([]byte(`{"device_code":"device-terminal-escapes","user_code":"HNVS-GHLG ` + terminalPayload + `",` +
+				`"verification_uri":"https://console.notte.cc/oauth/device",` +
+				`"verification_uri_complete":"https://console.notte.cc/oauth/device?user_code=` + terminalPayload + `",` +
+				`"expires_in":60,"interval":1}`))
+		case "/auth/device/token":
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"error":"access_denied"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	result := runTextCLI(t, api.URL, map[string]string{"NOTTE_API_KEY": "", "NOTTE_CONSOLE_URL": ""}, "login", "--no-browser")
+	if result.ExitCode == 0 {
+		t.Fatalf("login succeeded although the API denied it:\n%s\n%s", result.Stdout, result.Stderr)
+	}
+	requireNoTerminalControl(t, result.Stdout)
+	requireNoTerminalControl(t, result.Stderr)
+	if !strings.Contains(result.Stdout, "Visit https://console.notte.cc/oauth/device?user_code=safetext") ||
+		!strings.Contains(result.Stdout, "shows the code HNVS-GHLG safetext") ||
+		!strings.Contains(result.Stdout, "Waiting for approval") {
+		t.Errorf("status lines lost, got:\n%q", result.Stdout)
+	}
+}
