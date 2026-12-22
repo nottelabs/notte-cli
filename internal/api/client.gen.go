@@ -43,13 +43,12 @@ const (
 	ApiSessionStartRequestBrowserSizeStandard ApiSessionStartRequestBrowserSize = "standard"
 )
 
-// Defines values for ApiSessionStartRequestBrowserType0.
+// Defines values for ApiSessionStartRequestBrowserType.
 const (
-	ApiSessionStartRequestBrowserType0Chrome        ApiSessionStartRequestBrowserType0 = "chrome"
-	ApiSessionStartRequestBrowserType0ChromeNightly ApiSessionStartRequestBrowserType0 = "chrome-nightly"
-	ApiSessionStartRequestBrowserType0ChromeTurbo   ApiSessionStartRequestBrowserType0 = "chrome-turbo"
-	ApiSessionStartRequestBrowserType0Chromium      ApiSessionStartRequestBrowserType0 = "chromium"
-	ApiSessionStartRequestBrowserType0Firefox       ApiSessionStartRequestBrowserType0 = "firefox"
+	ApiSessionStartRequestBrowserTypeChrome        ApiSessionStartRequestBrowserType = "chrome"
+	ApiSessionStartRequestBrowserTypeChromeNightly ApiSessionStartRequestBrowserType = "chrome-nightly"
+	ApiSessionStartRequestBrowserTypeChromeTurbo   ApiSessionStartRequestBrowserType = "chrome-turbo"
+	ApiSessionStartRequestBrowserTypeChromium      ApiSessionStartRequestBrowserType = "chromium"
 )
 
 // Defines values for ApiSessionStartRequestDialogPolicy.
@@ -1652,8 +1651,8 @@ type ApiSessionStartRequest struct {
 	// BrowserSize The browser's size. `standard` (default), or `large`: twice the memory (6 GiB) with the same CPU, billed at twice the browser rate. Available to approved workspaces.
 	BrowserSize *ApiSessionStartRequestBrowserSize `json:"browser_size,omitempty"`
 
-	// BrowserType The browser type to use. Supported values are chromium, chrome and chrome-nitro. chrome-nitro creates a managed Chrome Nitro session. chrome-nightly and chrome-turbo are legacy aliases for chrome.
-	BrowserType *ApiSessionStartRequest_BrowserType `json:"browser_type,omitempty"`
+	// BrowserType The browser type to use. Supported values are chromium and chrome. chrome-nightly and chrome-turbo are legacy aliases for chrome.
+	BrowserType *ApiSessionStartRequestBrowserType `json:"browser_type,omitempty"`
 
 	// ChromeArgs Overwrite the chrome instance arguments
 	ChromeArgs *[]string `json:"chrome_args,omitempty"`
@@ -1724,16 +1723,8 @@ type ApiSessionStartRequest struct {
 // ApiSessionStartRequestBrowserSize The browser's size. `standard` (default), or `large`: twice the memory (6 GiB) with the same CPU, billed at twice the browser rate. Available to approved workspaces.
 type ApiSessionStartRequestBrowserSize string
 
-// ApiSessionStartRequestBrowserType0 defines model for ApiSessionStartRequest.BrowserType.0.
-type ApiSessionStartRequestBrowserType0 string
-
-// ApiSessionStartRequestBrowserType1 defines model for .
-type ApiSessionStartRequestBrowserType1 = string
-
-// ApiSessionStartRequest_BrowserType The browser type to use. Supported values are chromium, chrome and chrome-nitro. chrome-nitro creates a managed Chrome Nitro session. chrome-nightly and chrome-turbo are legacy aliases for chrome.
-type ApiSessionStartRequest_BrowserType struct {
-	union json.RawMessage
-}
+// ApiSessionStartRequestBrowserType The browser type to use. Supported values are chromium and chrome. chrome-nightly and chrome-turbo are legacy aliases for chrome.
+type ApiSessionStartRequestBrowserType string
 
 // ApiSessionStartRequestDialogPolicy Who answers JavaScript dialogs (alert, confirm, prompt, beforeunload). `auto` (default): Notte answers them, dismissing alert, confirm and prompt and accepting beforeunload. `client`: Notte leaves them for your CDP client to accept or dismiss, and dismisses one nobody answers within 10 seconds.
 type ApiSessionStartRequestDialogPolicy string
@@ -12069,68 +12060,6 @@ func (t ApiExecutionResponse_Action) MarshalJSON() ([]byte, error) {
 }
 
 func (t *ApiExecutionResponse_Action) UnmarshalJSON(b []byte) error {
-	err := t.union.UnmarshalJSON(b)
-	return err
-}
-
-// AsApiSessionStartRequestBrowserType0 returns the union data inside the ApiSessionStartRequest_BrowserType as a ApiSessionStartRequestBrowserType0
-func (t ApiSessionStartRequest_BrowserType) AsApiSessionStartRequestBrowserType0() (ApiSessionStartRequestBrowserType0, error) {
-	var body ApiSessionStartRequestBrowserType0
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromApiSessionStartRequestBrowserType0 overwrites any union data inside the ApiSessionStartRequest_BrowserType as the provided ApiSessionStartRequestBrowserType0
-func (t *ApiSessionStartRequest_BrowserType) FromApiSessionStartRequestBrowserType0(v ApiSessionStartRequestBrowserType0) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeApiSessionStartRequestBrowserType0 performs a merge with any union data inside the ApiSessionStartRequest_BrowserType, using the provided ApiSessionStartRequestBrowserType0
-func (t *ApiSessionStartRequest_BrowserType) MergeApiSessionStartRequestBrowserType0(v ApiSessionStartRequestBrowserType0) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-// AsApiSessionStartRequestBrowserType1 returns the union data inside the ApiSessionStartRequest_BrowserType as a ApiSessionStartRequestBrowserType1
-func (t ApiSessionStartRequest_BrowserType) AsApiSessionStartRequestBrowserType1() (ApiSessionStartRequestBrowserType1, error) {
-	var body ApiSessionStartRequestBrowserType1
-	err := json.Unmarshal(t.union, &body)
-	return body, err
-}
-
-// FromApiSessionStartRequestBrowserType1 overwrites any union data inside the ApiSessionStartRequest_BrowserType as the provided ApiSessionStartRequestBrowserType1
-func (t *ApiSessionStartRequest_BrowserType) FromApiSessionStartRequestBrowserType1(v ApiSessionStartRequestBrowserType1) error {
-	b, err := json.Marshal(v)
-	t.union = b
-	return err
-}
-
-// MergeApiSessionStartRequestBrowserType1 performs a merge with any union data inside the ApiSessionStartRequest_BrowserType, using the provided ApiSessionStartRequestBrowserType1
-func (t *ApiSessionStartRequest_BrowserType) MergeApiSessionStartRequestBrowserType1(v ApiSessionStartRequestBrowserType1) error {
-	b, err := json.Marshal(v)
-	if err != nil {
-		return err
-	}
-
-	merged, err := runtime.JSONMerge(t.union, b)
-	t.union = merged
-	return err
-}
-
-func (t ApiSessionStartRequest_BrowserType) MarshalJSON() ([]byte, error) {
-	b, err := t.union.MarshalJSON()
-	return b, err
-}
-
-func (t *ApiSessionStartRequest_BrowserType) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }
