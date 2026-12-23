@@ -229,10 +229,9 @@ func loginWithStdinToken(ctx context.Context) error {
 // revokeQuietly revokes a key a CLI login created, reporting failures without
 // failing the command: the local key is what the user asked to change.
 //
-// The request goes where the key is used: the configured API, or the default
-// API of the key's region.
+// The request goes to the API that issued the key (auth.RevocationURL).
 func revokeQuietly(ctx context.Context, key string) bool {
-	flow := newDeviceFlow(auth.APIURLForKey(key))
+	flow := newDeviceFlow(auth.RevocationURL(key))
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	revoked, err := flow.Revoke(ctx, key)
@@ -260,7 +259,7 @@ func runAuthLogout(cmd *cobra.Command, args []string) error {
 	key, _ := auth.GetKeyringAPIKey()
 	revoked := false
 	if key != "" {
-		if auth.IsSecureAPIURL(auth.APIURLForKey(key)) {
+		if auth.IsSecureAPIURL(auth.RevocationURL(key)) {
 			revoked = revokeQuietly(cmd.Context(), key)
 		}
 	}

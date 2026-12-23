@@ -101,6 +101,19 @@ func APIURLForKey(apiKey string) string {
 	return u
 }
 
+// RevocationURL is the API that can revoke key: the one its requests go to,
+// except that a production key is revoked by its own region's API. Both
+// production hosts share one saved key, so the key a login replaces can belong
+// to another region than the configured production URL, and that region's API
+// would refuse to revoke it.
+func RevocationURL(key string) string {
+	u := APIURLForKey(key)
+	if ResolveEnvLabel(u) == "prod" {
+		return config.DefaultAPIURLFor(key)
+	}
+	return u
+}
+
 // ResolveAPIURL is APIURLForKey for making requests: an unreadable config
 // file is an error rather than silently ignored.
 func ResolveAPIURL(apiKey string) (string, error) {

@@ -178,3 +178,24 @@ func TestResolveAPIURL_ReportsAnUnreadableConfigFile(t *testing.T) {
 		t.Errorf("APIURLForKey() = %q, want the EU API", got)
 	}
 }
+
+func TestRevocationURL_ProductionKeyUsesItsRegion(t *testing.T) {
+	cases := []struct {
+		configured, key, want string
+	}{
+		// A login against one production host can replace the other region's key.
+		{"https://eu-api.notte.cc", "sk-notte-abc", "https://api.notte.cc"},
+		{"https://api.notte.cc", "sk-notte-org-eu-abc", "https://eu-api.notte.cc"},
+		{"https://eu-api.notte.cc", "nat_eu_abc", "https://eu-api.notte.cc"},
+		// Any other configured API is the one that issued its keys.
+		{"https://us-staging.notte.cc", "sk-notte-eu-abc", "https://us-staging.notte.cc"},
+		{"https://from-env.example.com", "sk-notte-abc", "https://from-env.example.com"},
+	}
+	for _, tt := range cases {
+		env := testutil.SetupTestEnv(t)
+		env.SetEnv(config.EnvAPIURL, tt.configured)
+		if got := RevocationURL(tt.key); got != tt.want {
+			t.Errorf("NOTTE_API_URL=%s: RevocationURL(%q) = %q, want %q", tt.configured, tt.key, got, tt.want)
+		}
+	}
+}
