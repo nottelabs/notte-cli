@@ -190,6 +190,8 @@ func TestRevocationURL_ProductionKeyUsesItsRegion(t *testing.T) {
 		// Any other configured API is the one that issued its keys.
 		{"https://us-staging.notte.cc", "sk-notte-eu-abc", "https://us-staging.notte.cc"},
 		{"https://from-env.example.com", "sk-notte-abc", "https://from-env.example.com"},
+		// A host named "prod" gets the "prod" label but is not a public production API.
+		{"https://prod:8443", "sk-notte-eu-abc", "https://prod:8443"},
 	}
 	for _, tt := range cases {
 		env := testutil.SetupTestEnv(t)

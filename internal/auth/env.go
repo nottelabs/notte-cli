@@ -108,10 +108,23 @@ func APIURLForKey(apiKey string) string {
 // would refuse to revoke it.
 func RevocationURL(key string) string {
 	u := APIURLForKey(key)
-	if ResolveEnvLabel(u) == "prod" {
+	if isPublicProductionURL(u) {
 		return config.DefaultAPIURLFor(key)
 	}
 	return u
+}
+
+// isPublicProductionURL is whether apiURL names one of Notte's public
+// production hosts over HTTPS. Only the hostname table decides: an internal
+// API whose host happens to be "prod" also gets the "prod" label, but its
+// keys are its own.
+func isPublicProductionURL(apiURL string) bool {
+	u, err := url.Parse(apiURL)
+	if err != nil || u.Scheme != "https" {
+		return false
+	}
+	label, known := hostToEnvLabel[u.Hostname()]
+	return known && label == "prod"
 }
 
 // ResolveAPIURL is APIURLForKey for making requests: an unreadable config
