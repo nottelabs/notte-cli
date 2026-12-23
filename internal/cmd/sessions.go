@@ -1583,7 +1583,7 @@ func sanitizeFilename(filename string) string {
 
 // downloadFile downloads a file from the given URL to the given path
 func downloadFile(url, destPath string) error {
-	resp, err := httpClient.Get(url)
+	resp, err := getPresigned(context.Background(), httpClient, url)
 	if err != nil {
 		return err
 	}
@@ -1686,11 +1686,7 @@ func runSessionReplay(cmd *cobra.Command, args []string) error {
 	}
 
 	// Download the replay video from the presigned URL
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, *replay.Mp4Url, nil)
-	if err != nil {
-		return fmt.Errorf("failed to create download request: %w", err)
-	}
-	httpResp, err := http.DefaultClient.Do(req) //nolint:gosec // URL is from trusted API response
+	httpResp, err := getPresigned(ctx, http.DefaultClient, *replay.Mp4Url)
 	if err != nil {
 		return fmt.Errorf("failed to download replay video: %w", err)
 	}

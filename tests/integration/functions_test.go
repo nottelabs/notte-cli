@@ -6,6 +6,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"net"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -145,6 +147,67 @@ func TestFunctionsDownloadVersion(t *testing.T) {
 	}
 	if !bytes.Equal(downloaded, original) {
 		t.Fatalf("Downloaded function does not match uploaded function\nwant: %q\ngot:  %q", original, downloaded)
+	}
+}
+
+// A failed download of the function's code names the object without the
+// presigned URL's query, whose signature would let anyone who reads the error
+// fetch the code. The download goes through a proxy that refuses connections,
+// while API calls bypass it, so the storage request fails as on a broken network.
+func TestFunctionsDownloadErrorOmitsThePresignedQuery(t *testing.T) {
+	tmpFile := createTempFunctionFile(t)
+	result := runCLI(t, "functions", "create", "--file", tmpFile, "--name", "download-error-integration-test")
+	requireSuccess(t, result)
+	var createResp struct {
+		FunctionID string `json:"function_id"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &createResp); err != nil || createResp.FunctionID == "" {
+		t.Fatalf("Failed to parse create response: %v: %s", err, result.Stdout)
+	}
+	defer cleanupFunction(t, createResp.FunctionID)
+
+	result = runCLIWithEnv(t, storageUnreachableEnv(t),
+		"functions", "download", filepath.Join(t.TempDir(), "code.py"), "--function-id", createResp.FunctionID)
+	requireFailure(t, result)
+	output := result.Stdout + result.Stderr
+	if !strings.Contains(output, "failed to download function") || !strings.Contains(output, createResp.FunctionID) {
+		t.Fatalf("Expected the download error to name the function's code object, got: %s", output)
+	}
+	requireNoPresignedQuery(t, output)
+}
+
+// storageUnreachableEnv sends HTTPS requests through a proxy that refuses
+// connections, except to the API, so the CLI reaches the API but every
+// presigned storage download fails as on a broken network.
+func storageUnreachableEnv(t *testing.T) map[string]string {
+	t.Helper()
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadProxy := "http://" + listener.Addr().String()
+	_ = listener.Close()
+	apiURL := os.Getenv("NOTTE_API_URL")
+	if apiURL == "" {
+		apiURL = "https://api.notte.cc"
+	}
+	api, err := url.Parse(apiURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]string{
+		"HTTPS_PROXY": deadProxy, "https_proxy": deadProxy,
+		"NO_PROXY": api.Hostname(), "no_proxy": api.Hostname(),
+	}
+}
+
+// requireNoPresignedQuery fails when output holds a presigned URL's query.
+func requireNoPresignedQuery(t *testing.T, output string) {
+	t.Helper()
+	for _, query := range []string{"X-Amz-Signature", "X-Amz-Credential", "X-Amz-Security-Token", "Signature="} {
+		if strings.Contains(output, query) {
+			t.Fatalf("The download error holds the presigned query (%s)", query)
+		}
 	}
 }
 
