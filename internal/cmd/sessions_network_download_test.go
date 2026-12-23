@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -15,32 +16,43 @@ import (
 	"github.com/nottelabs/notte-cli/internal/testutil"
 )
 
-// networkLogsServer serves every batch's body at /<name> and returns a
-// response listing those batches under the given keys.
+// networkLogsServer returns a response listing batches under the given keys.
+// Batch i is served at /<i> with the body batchBody(i), so two batches with
+// the same name can be told apart on disk.
 func networkLogsServer(t *testing.T, keys ...string) *api.NetworkLogsResponse {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = w.Write([]byte("log from server"))
+		_, _ = w.Write([]byte("log from server " + strings.TrimPrefix(r.URL.Path, "/")))
 	}))
 	t.Cleanup(server.Close)
 	logs := &api.NetworkLogsResponse{SessionId: sessionIDTest}
-	for _, key := range keys {
-		url := server.URL + "/" + filepath.Base(key)
+	for i, key := range keys {
+		url := fmt.Sprintf("%s/%d", server.URL, i)
 		logs.Batches = append(logs.Batches, api.NetworkBatchFile{Key: key, DownloadUrl: &url})
 	}
 	return logs
 }
 
+func batchBody(i int) string {
+	return fmt.Sprintf("log from server %d", i)
+}
+
 func runNetworkDownload(t *testing.T, logs *api.NetworkLogsResponse, dir string, force bool) error {
+	t.Helper()
+	_, err := runNetworkDownloadOutput(t, logs, dir, force)
+	return err
+}
+
+func runNetworkDownloadOutput(t *testing.T, logs *api.NetworkLogsResponse, dir string, force bool) (string, error) {
 	t.Helper()
 	orig := sessionNetworkForce
 	sessionNetworkForce = force
 	t.Cleanup(func() { sessionNetworkForce = orig })
 	var err error
-	_, _ = testutil.CaptureOutput(func() {
+	stdout, stderr := testutil.CaptureOutput(func() {
 		err = downloadNetworkLogs(logs, dir)
 	})
-	return err
+	return stdout + stderr, err
 }
 
 // A batch key is chosen by the server: the file it names must not replace a
@@ -95,7 +107,7 @@ func TestNetworkDownloadNeverFollowsSymlink(t *testing.T) {
 	if info.Mode()&os.ModeSymlink != 0 {
 		t.Fatal("batch-1.har is still a symlink after --force")
 	}
-	if got := readFile(t, filepath.Join(dir, "batch-1.har")); got != "log from server" {
+	if got := readFile(t, filepath.Join(dir, "batch-1.har")); got != batchBody(0) {
 		t.Fatalf("batch-1.har = %q", got)
 	}
 }
@@ -122,15 +134,24 @@ func TestNetworkDownloadRefusesDirectoryNames(t *testing.T) {
 }
 
 // Two batches with the same last element do not overwrite each other: the
-// first one is kept and the second is reported.
+// first one saved is kept whole and the second is reported as a collision.
 func TestNetworkDownloadSameNameTwice(t *testing.T) {
+	origFormat := outputFormat
+	outputFormat = "text"
+	t.Cleanup(func() { outputFormat = origFormat })
 	dir := t.TempDir()
-	err := runNetworkDownload(t, networkLogsServer(t, "a/batch.har", "b/batch.har"), dir, false)
+	output, err := runNetworkDownloadOutput(t, networkLogsServer(t, "a/batch.har", "b/batch.har"), dir, false)
 	if err != nil {
 		t.Fatalf("downloadNetworkLogs: %v (one of the two should succeed)", err)
 	}
-	if got := readFile(t, filepath.Join(dir, "batch.har")); got != "log from server" {
-		t.Fatalf("batch.har = %q", got)
+	if !strings.Contains(output, "Warning: 1 download(s) failed") {
+		t.Fatalf("output does not report the collision: %q", output)
+	}
+	if !strings.Contains(output, "Downloaded 1 network logs") {
+		t.Fatalf("output does not report exactly one download: %q", output)
+	}
+	if got := readFile(t, filepath.Join(dir, "batch.har")); got != batchBody(0) && got != batchBody(1) {
+		t.Fatalf("batch.har = %q, want one batch's body whole", got)
 	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -146,8 +167,8 @@ func TestNetworkDownloadWritesNewFiles(t *testing.T) {
 	if err := runNetworkDownload(t, networkLogsServer(t, "sessions/abc/batch-1.har", "sessions/abc/batch-2.har"), dir, false); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"batch-1.har", "batch-2.har"} {
-		if got := readFile(t, filepath.Join(dir, name)); got != "log from server" {
+	for i, name := range []string{"batch-1.har", "batch-2.har"} {
+		if got := readFile(t, filepath.Join(dir, name)); got != batchBody(i) {
 			t.Fatalf("%s = %q", name, got)
 		}
 	}
