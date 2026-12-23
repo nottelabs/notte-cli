@@ -53,6 +53,7 @@ var (
 	sessionSaveProfileName    string
 	sessionNetworkURLsOnly    bool
 	sessionNetworkPath        string
+	sessionNetworkForce       bool
 	sessionReplayOutput       string
 	sessionStepsCursor        string
 	sessionStepsLimit         int
@@ -549,6 +550,7 @@ func init() {
 	sessionsNetworkCmd.Flags().StringVar(&sessionID, "session-id", "", "Session ID (uses current session if not specified)")
 	sessionsNetworkCmd.Flags().BoolVar(&sessionNetworkURLsOnly, "urls-only", false, "Only show download URLs without downloading")
 	sessionsNetworkCmd.Flags().StringVar(&sessionNetworkPath, "path", "", "Output directory for downloaded files (defaults to temp directory)")
+	sessionsNetworkCmd.Flags().BoolVar(&sessionNetworkForce, "force", false, "Overwrite files that already exist in the output directory")
 
 	// Replay command flags
 	sessionsReplayCmd.Flags().StringVar(&sessionID, "session-id", "", "Session ID (uses current session if not specified)")
@@ -1501,19 +1503,14 @@ func downloadNetworkLogs(logs *api.NetworkLogsResponse, outputPath string) error
 
 	// Collect all download tasks
 	type downloadTask struct {
-		url      string
-		filename string
-		dir      string
+		url string
+		key string
 	}
 	var tasks []downloadTask
 
 	for _, batch := range logs.Batches {
 		if batch.DownloadUrl != nil && *batch.DownloadUrl != "" {
-			tasks = append(tasks, downloadTask{
-				url:      *batch.DownloadUrl,
-				filename: sanitizeFilename(batch.Key),
-				dir:      outDir,
-			})
+			tasks = append(tasks, downloadTask{url: *batch.DownloadUrl, key: batch.Key})
 		}
 	}
 
@@ -1536,8 +1533,8 @@ func downloadNetworkLogs(logs *api.NetworkLogsResponse, outputPath string) error
 		go func(t downloadTask) {
 			defer wg.Done()
 			defer reportGoroutinePanic()
-			if err := downloadFile(t.url, filepath.Join(t.dir, t.filename)); err != nil {
-				errChan <- fmt.Errorf("failed to download %s: %w", t.filename, err)
+			if err := downloadNetworkBatch(t.url, outDir, t.key, sessionNetworkForce); err != nil {
+				errChan <- fmt.Errorf("failed to download %s: %w", filepath.Base(t.key), err)
 				return
 			}
 			successMu.Lock()
@@ -1575,14 +1572,22 @@ func downloadNetworkLogs(logs *api.NetworkLogsResponse, outputPath string) error
 // httpClient is a shared HTTP client with timeout for downloading files
 var httpClient = &http.Client{Timeout: 60 * time.Second}
 
-// sanitizeFilename removes path traversal components from a filename
-func sanitizeFilename(filename string) string {
-	// Get only the base name to prevent directory traversal
-	return filepath.Base(filename)
-}
-
-// downloadFile downloads a file from the given URL to the given path
-func downloadFile(url, destPath string) error {
+// downloadNetworkBatch saves one network log batch in dir. Its file name comes
+// from the batch key, which the server chose: only the key's last element is
+// used, and the file never replaces an existing one or follows a symlink
+// unless force is set (saveDownload).
+func downloadNetworkBatch(url, dir, key string, force bool) error {
+	name, ok := safeDownloadName(key)
+	if !ok {
+		return fmt.Errorf("refusing to save the batch under the name %q", key)
+	}
+	destPath := filepath.Join(dir, name)
+	if !force {
+		// Checked before the request too, so an existing file costs no download.
+		if err := refuseExistingDownload(destPath, destPath); err != nil {
+			return err
+		}
+	}
 	resp, err := getPresigned(context.Background(), httpClient, url)
 	if err != nil {
 		return err
@@ -1592,15 +1597,7 @@ func downloadFile(url, destPath string) error {
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-
-	out, err := os.Create(destPath)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = out.Close() }()
-
-	_, err = io.Copy(out, resp.Body)
-	return err
+	return saveDownload(resp.Body, destPath, destPath, force)
 }
 
 // printNetworkURLs prints a nicely formatted list of network log URLs
