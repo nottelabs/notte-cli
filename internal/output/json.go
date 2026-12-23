@@ -1,10 +1,12 @@
 package output
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"os"
+	"strings"
 
 	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 )
@@ -18,8 +20,43 @@ type JSONFormatter struct {
 }
 
 func (f *JSONFormatter) Print(data any) error {
-	enc := json.NewEncoder(f.Writer)
-	return enc.Encode(data)
+	return encodeJSON(f.Writer, data)
+}
+
+// encodeJSON writes data as one line of JSON. encoding/json escapes C0
+// controls but writes DEL and the C1 controls (such as the 8-bit CSI, U+009B)
+// as they are, and a terminal can act on those. They can only occur inside
+// strings, so EscapeJSONControls gives them a \u escape: the JSON decodes to
+// the same value, and nothing in it reaches the terminal as a control.
+func encodeJSON(w io.Writer, data any) error {
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(data); err != nil {
+		return err
+	}
+	_, err := io.WriteString(w, EscapeJSONControls(buf.String()))
+	return err
+}
+
+// EscapeJSONControls returns JSON text with DEL and the C1 controls, which
+// encoding/json leaves as they are, written as \u escapes.
+func EscapeJSONControls(s string) string {
+	if !strings.ContainsFunc(s, isUnescapedJSONControl) {
+		return s
+	}
+	var sb strings.Builder
+	sb.Grow(len(s) + 16)
+	for _, r := range s {
+		if isUnescapedJSONControl(r) {
+			fmt.Fprintf(&sb, `\u%04x`, r)
+			continue
+		}
+		sb.WriteRune(r)
+	}
+	return sb.String()
+}
+
+func isUnescapedJSONControl(r rune) bool {
+	return r == 0x7f || (r >= 0x80 && r <= 0x9f)
 }
 
 func (f *JSONFormatter) PrintError(err error) {
@@ -32,9 +69,8 @@ func (f *JSONFormatter) PrintError(err error) {
 		if f.ErrorCode != "" {
 			errObj["code"] = f.ErrorCode
 		}
-		enc := json.NewEncoder(os.Stderr)
-		if encErr := enc.Encode(errObj); encErr != nil {
-			fmt.Fprintf(os.Stderr, "Error %d: %s\n", apiErr.StatusCode, apiErr.Message)
+		if encErr := encodeJSON(os.Stderr, errObj); encErr != nil {
+			fmt.Fprintf(os.Stderr, "Error %d: %s\n", apiErr.StatusCode, StripControls(apiErr.Message))
 		}
 		return
 	}
@@ -54,9 +90,8 @@ func (f *JSONFormatter) PrintError(err error) {
 		if f.ErrorCode != "" {
 			errObj["code"] = f.ErrorCode
 		}
-		enc := json.NewEncoder(os.Stderr)
-		if encErr := enc.Encode(errObj); encErr != nil {
-			fmt.Fprintf(os.Stderr, "Error %d: %s\n", authErr.StatusCode, err.Error())
+		if encErr := encodeJSON(os.Stderr, errObj); encErr != nil {
+			fmt.Fprintf(os.Stderr, "Error %d: %s\n", authErr.StatusCode, StripControls(err.Error()))
 		}
 		return
 	}
@@ -65,8 +100,7 @@ func (f *JSONFormatter) PrintError(err error) {
 	if f.ErrorCode != "" {
 		errObj["code"] = f.ErrorCode
 	}
-	enc := json.NewEncoder(os.Stderr)
-	if encErr := enc.Encode(errObj); encErr != nil {
-		fmt.Fprintf(os.Stderr, "Error: %s\n", err.Error())
+	if encErr := encodeJSON(os.Stderr, errObj); encErr != nil {
+		fmt.Fprintf(os.Stderr, "Error: %s\n", StripControls(err.Error()))
 	}
 }

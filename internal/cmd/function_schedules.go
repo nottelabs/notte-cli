@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	"github.com/nottelabs/notte-cli/internal/output"
 )
 
 var (
@@ -359,7 +360,8 @@ func warnAboutScheduleInputs(ctx context.Context, client *api.NotteClient, varia
 			parts = append(parts, "no longer takes "+strings.Join(unused, ", "))
 		}
 		if len(parts) > 0 {
-			lines = append(lines, fmt.Sprintf("  %s (%s): %s", s.ScheduleId, s.Cron, strings.Join(parts, "; ")))
+			// The schedule is the API's, set by any member of the workspace.
+			lines = append(lines, output.StripControls(fmt.Sprintf("  %s (%s): %s", s.ScheduleId, s.Cron, strings.Join(parts, "; "))))
 		}
 	}
 	if len(lines) == 0 {

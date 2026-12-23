@@ -97,13 +97,10 @@ func runSearch(cmd *cobra.Command, args []string) error {
 func printSearchResponse(body []byte, query string) error {
 	var parsed map[string]any
 	if err := json.Unmarshal(body, &parsed); err != nil {
-		// Fall back to printing the raw body if it isn't a JSON object
+		// Not a JSON object. JSON mode prints the body as a JSON string, which
+		// escapes its controls; text mode prints it without them.
 		if IsJSONOutput() {
-			_, _ = os.Stdout.Write(body)
-			if len(body) == 0 || body[len(body)-1] != '\n' {
-				fmt.Println()
-			}
-			return nil
+			return GetFormatter().Print(string(body))
 		}
 		fmt.Println(apierrors.StripTerminalControls(string(body)))
 		return nil
