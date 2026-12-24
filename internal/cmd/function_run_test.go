@@ -440,6 +440,7 @@ func TestFunctionRun_RedirectRefusesInsecureAndCredentialURLs(t *testing.T) {
 
 func TestCheckStartRedirect_HTTPSHandoffKeepsKey(t *testing.T) {
 	api, _ := http.NewRequest(http.MethodPost, "https://api.notte.cc/functions/fn/runs/start", nil)
+	runnerHTTPS, _ := http.NewRequest(http.MethodPost, "https://runner.example.com/run", nil)
 	for _, tc := range []struct {
 		name     string
 		status   int
@@ -453,6 +454,10 @@ func TestCheckStartRedirect_HTTPSHandoffKeepsKey(t *testing.T) {
 		{"see other", 303, "https://runner.example.com/run", []*http.Request{api}, false, false},
 		{"second hop", 307, "https://runner.example.com/next", []*http.Request{api, api}, false, false},
 		{"downgrade", 307, "http://runner.example.com/run", []*http.Request{api}, false, true},
+		{"downgrade to loopback", 307, "http://127.0.0.1:2375/run", []*http.Request{api}, false, true},
+		{"downgrade to localhost", 307, "http://localhost:2375/run", []*http.Request{api}, false, true},
+		{"downgrade at a later hop", 307, "http://[::1]:2375/run", []*http.Request{api, runnerHTTPS}, false, true},
+		{"too many redirects", 307, "https://runner.example.com/run", make([]*http.Request, 10), false, true},
 		{"userinfo", 307, "https://u:p@runner.example.com/run", []*http.Request{api}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

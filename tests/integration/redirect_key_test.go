@@ -163,3 +163,31 @@ func TestLoginDoesNotFollowDeviceRedirects(t *testing.T) {
 		t.Fatalf("expected the redirect to be reported, got:\nstdout: %s\nstderr: %s", result.Stdout, result.Stderr)
 	}
 }
+
+// Every API command: the client follows plain HTTP only between loopback
+// servers, so a redirect to a remote plain-HTTP host is refused before it is
+// sent (net/http would otherwise follow it, with a 307's body).
+func TestAPIRedirectToRemotePlainHTTPIsRefused(t *testing.T) {
+	loopback := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://runner.example.invalid/sessions", http.StatusTemporaryRedirect)
+	})
+	api := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		// A first loopback-to-loopback hop is still followed for local development.
+		http.Redirect(w, r, loopback.URL+r.URL.Path, http.StatusTemporaryRedirect)
+	})
+
+	result := runCLIWithEnv(t, map[string]string{
+		"NOTTE_API_KEY":         "sk-notte-redirect-test-key",
+		"NOTTE_API_URL":         api.URL,
+		"NOTTE_CONFIG_DIR":      t.TempDir(),
+		"NOTTE_NO_UPDATE_CHECK": "1",
+	}, "sessions", "list")
+
+	requireFailure(t, result)
+	if !strings.Contains(result.Stderr+result.Stdout, "refusing to follow a redirect to an insecure URL: http://runner.example.invalid") {
+		t.Fatalf("expected the redirect to be refused, got:\nstdout: %s\nstderr: %s", result.Stdout, result.Stderr)
+	}
+	if got := loopback.recorded(); len(got) == 0 {
+		t.Fatalf("the loopback-to-loopback hop was not followed\nstderr: %s", result.Stderr)
+	}
+}
