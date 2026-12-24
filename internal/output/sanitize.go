@@ -101,7 +101,7 @@ func sanitizeValue(v reflect.Value) reflect.Value {
 // free, so the two keep separate entries.
 func safeMapKey(src, dst, key reflect.Value) reflect.Value {
 	k := key.String()
-	escaped := controlsEscaped(k)
+	escaped := EscapeControls(k)
 	if escaped == k {
 		return key
 	}
@@ -114,10 +114,11 @@ func safeMapKey(src, dst, key reflect.Value) reflect.Value {
 	}
 }
 
-// controlsEscaped is k, or when k holds a terminal control, k written as a Go
-// string literal's contents. Its result holds no control, so applying it again
-// changes nothing: a key Sanitize already escaped prints as it is.
-func controlsEscaped(k string) string {
+// EscapeControls is k, or when k holds a terminal control, k written as a Go
+// string literal's contents (\x1b, \r, \u009b), so that every byte of it can
+// still be read off the screen. Its result holds no control, so applying it
+// again changes nothing: a key Sanitize already escaped prints as it is.
+func EscapeControls(k string) string {
 	if StripControls(k) != k {
 		return quoteInner(k)
 	}

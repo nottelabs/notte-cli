@@ -4,12 +4,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/muesli/termenv"
+	"golang.org/x/term"
 
 	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/auth"
@@ -26,7 +28,8 @@ import (
 // what the API returns was written by someone else (a persona's emails and
 // texts, page content, file names), and a view must not pass an escape
 // sequence in it to the terminal. The one exception is a secret's value, which
-// the user stored and which is printed alone to be piped or copied.
+// is printed alone to be piped or copied, so it must keep every byte
+// (printSecretValue).
 func render(v any) error {
 	text := textFormatter()
 	if text == nil {
@@ -137,9 +140,7 @@ func render(v any) error {
 		}
 	case *api.SecretValueResponse:
 		if x != nil {
-			// The value alone, so that it can be piped or copied.
-			_, err := fmt.Fprintln(text.Writer, x.Value)
-			return err
+			return printSecretValue(text.Writer, os.Stderr, x.Value)
 		}
 	case *api.AddCredentialsResponse:
 		printHint(text, "notte vaults credentials list --vault-id "+vaultID)
@@ -903,4 +904,32 @@ func viewTunnels(text *output.TextFormatter, tunnels []tunnelRow) error {
 	}
 	printHint(text, "notte sessions start --tunnel <name>")
 	return nil
+}
+
+// writerIsTerminal reports whether w is a terminal. Tests replace it.
+var writerIsTerminal = func(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	return ok && term.IsTerminal(int(f.Fd()))
+}
+
+// printSecretValue prints a secret's value alone, so that it can be piped or
+// copied. The value is not always the reader's own: any admin of an
+// organization can set its function secrets, and another admin reads them. So
+// when it would reach a terminal and holds a terminal control, it is printed
+// with its controls escaped (output.EscapeControls), which the terminal does
+// not act on and which still shows every byte, and stderr says so. Piped,
+// redirected or in JSON mode, it is the stored value.
+func printSecretValue(stdout, stderr io.Writer, value string) error {
+	if writerIsTerminal(stdout) {
+		if escaped := output.EscapeControls(value); escaped != value {
+			if _, err := fmt.Fprintln(stdout, escaped); err != nil {
+				return err
+			}
+			_, err := fmt.Fprintln(stderr, "Warning: the value holds terminal control characters, so they are shown escaped. "+
+				"Pipe it, or use -o json, for the raw value.")
+			return err
+		}
+	}
+	_, err := fmt.Fprintln(stdout, value)
+	return err
 }

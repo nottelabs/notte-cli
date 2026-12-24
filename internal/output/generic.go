@@ -189,7 +189,7 @@ func (f *TextFormatter) mapValue(v reflect.Value, indent string) (string, string
 		if value == "" && nested == "" {
 			continue
 		}
-		out = append(out, row{label: controlsEscaped(fmt.Sprint(key.Interface())), value: value, nested: nested})
+		out = append(out, row{label: EscapeControls(fmt.Sprint(key.Interface())), value: value, nested: nested})
 	}
 	return "", f.rows(out, indent)
 }

@@ -509,3 +509,19 @@ func TestRunSearch_StructuredFallbackStripsTerminalEscapes(t *testing.T) {
 		}
 	}
 }
+
+// In JSON mode a body that is not a JSON object is printed as a JSON string,
+// so its terminal controls are escaped, and the output is still JSON.
+func TestPrintSearchResponse_NonJSONBodyJSONMode(t *testing.T) {
+	withFormat(t, "json")
+	stdout, _ := testutil.CaptureOutput(func() {
+		if err := printSearchResponse([]byte(hostileText), "q"); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+	requireAbsent(t, stdout, []string{"\x1b", "\x07", "\r", "\x7f", "\u009b", "\u009d"})
+	var got string
+	if err := json.Unmarshal([]byte(stdout), &got); err != nil || got != hostileText {
+		t.Errorf("stdout %q should be the body as a JSON string (%v)", stdout, err)
+	}
+}

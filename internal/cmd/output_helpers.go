@@ -150,20 +150,10 @@ func PrintScrapeResponse(resp *api.DataSpace, hasInstructions bool) error {
 	return nil
 }
 
-// displayJSON returns marshaled JSON for the terminal. encoding/json escapes C0
-// controls but writes DEL and C1 controls (such as the 8-bit CSI) as they are.
-// They can only occur inside strings, so they get the same \u escape.
+// displayJSON returns marshaled JSON for the terminal, with DEL and the C1
+// controls, which encoding/json leaves as they are, escaped.
 func displayJSON(b []byte) string {
-	var sb strings.Builder
-	sb.Grow(len(b))
-	for _, r := range string(b) {
-		if r == 0x7f || (r >= 0x80 && r <= 0x9f) {
-			fmt.Fprintf(&sb, `\u%04x`, r)
-			continue
-		}
-		sb.WriteRune(r)
-	}
-	return sb.String()
+	return output.EscapeJSONControls(string(b))
 }
 
 // extractScrapeStructuredData returns the direct payload from structured scrape

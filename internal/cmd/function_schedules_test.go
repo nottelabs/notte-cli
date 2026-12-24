@@ -376,3 +376,38 @@ func TestRunFunctionUpdateSaysNothingWhenSchedulesCannotBeRead(t *testing.T) {
 		t.Errorf("expected no warning, got %q", stderr)
 	}
 }
+
+// The warning quotes schedules any workspace member can write: their cron and
+// their variable names must not pass a terminal control to stderr.
+func TestRunFunctionUpdateScheduleWarningStripsTerminalControls(t *testing.T) {
+	server := setupFunctionTest(t)
+	updated := `{"function_id":"` + functionIDTest + `","latest_version":"2","status":"active","created_at":"2020-01-01T00:00:00Z","updated_at":"2020-01-01T00:00:00Z","versions":["1","2"],` +
+		`"variables":[{"name":"limit","default":"10"}]}`
+	server.AddResponse("/functions/"+functionIDTest, 200, updated)
+	server.AddResponse("/functions/"+functionIDTest+"/schedules", 200, `{"schedules":[`+
+		`{"schedule_id":"s1","cron":`+jsonString(t, "0 9 ? * * *"+hostileText)+
+		`,"variables":{`+jsonString(t, "zip"+hostileText)+`:"100"}}],"state":"enabled"}`)
+
+	tmpFile, err := os.CreateTemp("", "function-update-*.py")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = tmpFile.Close()
+	t.Cleanup(func() { _ = os.Remove(tmpFile.Name()) })
+	origFile := FunctionUpdateFile
+	FunctionUpdateFile = tmpFile.Name()
+	t.Cleanup(func() { FunctionUpdateFile = origFile })
+	withFormat(t, "json")
+	cmd := &cobra.Command{}
+	cmd.SetContext(context.Background())
+
+	_, stderr := testutil.CaptureOutput(func() {
+		if err := runFunctionUpdate(cmd, nil); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+	})
+	requireNoControls(t, stderr)
+	if !strings.Contains(stderr, "s1 (0 9 ? * * *"+hostileTextStripped+"): no longer takes zip"+hostileTextStripped) {
+		t.Errorf("warning missing, got %q", stderr)
+	}
+}
