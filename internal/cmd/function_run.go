@@ -126,9 +126,6 @@ func startFunction(ctx context.Context, client *api.NotteClient, id, runtime, ve
 
 	httpClient := *client.HTTPClient()
 	httpClient.CheckRedirect = func(req *http.Request, via []*http.Request) error {
-		if len(via) >= 10 {
-			return errors.New("stopped after 10 redirects")
-		}
 		if err := checkStartRedirect(req, via); err != nil {
 			return err
 		}
@@ -251,12 +248,9 @@ func waitFunction(ctx context.Context, client *api.NotteClient, id, runID string
 // to the function runner, keeps the key. A runner cannot pass it on again,
 // even to another path on its own origin.
 func checkStartRedirect(req *http.Request, via []*http.Request) error {
-	target := req.URL
-	if target.Scheme != "https" && (target.Scheme != "http" || !isLoopbackHost(target.Hostname())) {
-		return fmt.Errorf("refusing to follow a redirect to an insecure URL: %s://%s", target.Scheme, target.Host)
-	}
-	if target.User != nil {
-		return errors.New("refusing to follow a redirect containing URL credentials")
+	// The API client's policy, checked against the hop that answered.
+	if err := api.CheckRedirect(req, via); err != nil {
+		return err
 	}
 	if !startRedirectKeepsKey(req, via) {
 		req.Header.Del("x-notte-api-key")
@@ -280,13 +274,5 @@ func startRedirectKeepsKey(req *http.Request, via []*http.Request) bool {
 	}
 	// Local development: an http API on loopback may hand off to an http
 	// runner on loopback.
-	return from.Scheme == "http" && isLoopbackHost(from.Hostname()) && isLoopbackHost(to.Hostname())
-}
-
-func isLoopbackHost(host string) bool {
-	switch host {
-	case "localhost", "127.0.0.1", "::1":
-		return true
-	}
-	return false
+	return from.Scheme == "http" && api.IsLoopbackHost(from.Hostname()) && api.IsLoopbackHost(to.Hostname())
 }

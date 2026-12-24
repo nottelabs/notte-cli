@@ -440,6 +440,7 @@ func TestFunctionRun_RedirectRefusesInsecureAndCredentialURLs(t *testing.T) {
 
 func TestCheckStartRedirect_HTTPSHandoffKeepsKey(t *testing.T) {
 	api, _ := http.NewRequest(http.MethodPost, "https://api.notte.cc/functions/fn/runs/start", nil)
+	runnerHTTPS, _ := http.NewRequest(http.MethodPost, "https://runner.example.com/run", nil)
 	for _, tc := range []struct {
 		name     string
 		status   int
@@ -453,6 +454,10 @@ func TestCheckStartRedirect_HTTPSHandoffKeepsKey(t *testing.T) {
 		{"see other", 303, "https://runner.example.com/run", []*http.Request{api}, false, false},
 		{"second hop", 307, "https://runner.example.com/next", []*http.Request{api, api}, false, false},
 		{"downgrade", 307, "http://runner.example.com/run", []*http.Request{api}, false, true},
+		{"downgrade to loopback", 307, "http://127.0.0.1:2375/run", []*http.Request{api}, false, true},
+		{"downgrade to localhost", 307, "http://localhost:2375/run", []*http.Request{api}, false, true},
+		{"downgrade at a later hop", 307, "http://[::1]:2375/run", []*http.Request{api, runnerHTTPS}, false, true},
+		{"too many redirects", 307, "https://runner.example.com/run", make([]*http.Request, 10), false, true},
 		{"userinfo", 307, "https://u:p@runner.example.com/run", []*http.Request{api}, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -493,5 +498,57 @@ func TestFunctionRun_ReportOmitsTheFunctionsError(t *testing.T) {
 	failed := &runFailedError{runID: "run_1", code: "card_declined", reason: "Jane Doe's card 4242 declined"}
 	if got := failed.ReportMessage(); got != "function run failed" {
 		t.Fatalf("report message %q", got)
+	}
+}
+
+// startFunction, the request `notte functions run` sends, replaces the API
+// client's redirect check with its own. Over a real HTTPS API, a handoff to a
+// loopback HTTP runner, at the first hop or after an HTTPS runner, is refused
+// before the loopback server receives the request and its body.
+func TestStartFunction_RefusesHTTPSDowngradeToLoopback(t *testing.T) {
+	for _, viaHTTPSRunner := range []bool{false, true} {
+		name := map[bool]string{false: "first hop", true: "after an https runner"}[viaHTTPSRunner]
+		t.Run(name, func(t *testing.T) {
+			var reached atomic.Int32
+			loopback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				reached.Add(1)
+				w.Header().Set("Content-Type", "text/event-stream")
+				w.WriteHeader(http.StatusOK)
+			}))
+			defer loopback.Close()
+			downgrade := loopback.URL + "/runner?function_run_id=run_123"
+			target := downgrade
+			if viaHTTPSRunner {
+				runner := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, downgrade, http.StatusTemporaryRedirect)
+				}))
+				defer runner.Close()
+				target = runner.URL + "/runner?function_run_id=run_123"
+			}
+			var started atomic.Int32
+			apiServer := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				started.Add(1)
+				http.Redirect(w, r, target, http.StatusTemporaryRedirect)
+			}))
+			defer apiServer.Close()
+			client, err := api.NewClientWithURL("test-key", apiServer.URL, "test")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Trust the test servers' certificate; the redirect policy lives in
+			// the http.Client, which startFunction copies, not in the transport.
+			client.HTTPClient().Transport = apiServer.Client().Transport
+
+			_, _, err = startFunction(context.Background(), client, "fn_123", "", "", nil)
+			if err == nil || !strings.Contains(err.Error(), "refusing to follow a redirect to an insecure URL: http://127.0.0.1") {
+				t.Fatalf("downgrade was not refused: %v", err)
+			}
+			if started.Load() != 1 {
+				t.Fatalf("the HTTPS API received %d requests, want 1", started.Load())
+			}
+			if reached.Load() != 0 {
+				t.Fatal("the loopback HTTP server received the request")
+			}
+		})
 	}
 }

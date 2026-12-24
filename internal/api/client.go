@@ -80,6 +80,9 @@ func NewClientWithURL(apiKey, baseURL, version string, opts ...NotteClientOption
 	// Create HTTP client with TLS 1.2+ and connection pooling
 	nc.httpClient = &http.Client{
 		Timeout: 45 * time.Second,
+		// net/http follows a redirect from HTTPS to plain HTTP by default, and
+		// sends a 307/308's body again there.
+		CheckRedirect: CheckRedirect,
 		Transport: &resilientTransport{
 			apiOrigin:      apiURL,
 			apiKey:         apiKey,
