@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/nottelabs/notte-cli/internal/childproc"
 	"github.com/nottelabs/notte-cli/internal/config"
 )
 
@@ -49,7 +50,7 @@ func installedWithHomebrew() bool {
 	}
 
 	// Check if notte was installed via Homebrew
-	cmd := exec.Command("brew", "list", "notte")
+	cmd := childproc.Command(context.Background(), "brew", "list", "notte")
 	cmd.Stdout = io.Discard
 	cmd.Stderr = io.Discard
 	return cmd.Run() == nil
@@ -79,7 +80,7 @@ func RunUpgrade(out io.Writer, method UpgradeMethod) error {
 }
 
 func runHomebrewUpgrade(out io.Writer) error {
-	cmd := exec.Command("brew", "upgrade", "notte")
+	cmd := childproc.Command(context.Background(), "brew", "upgrade", "notte")
 	cmd.Stdout = out
 	cmd.Stderr = out
 	return cmd.Run()
@@ -112,11 +113,11 @@ func installLatest(httpClient *http.Client, out io.Writer, dir string) error {
 
 	// The script runs from -c rather than from stdin, so stdin stays free for
 	// the sudo password prompt.
-	cmd := exec.Command("sh", "-c", script)
+	cmd := childproc.Command(context.Background(), "sh", "-c", script)
 	cmd.Stdin = os.Stdin
 	cmd.Stdout = out
 	cmd.Stderr = out
-	cmd.Env = installerEnv(os.Environ(), dir)
+	cmd.Env = installerEnv(cmd.Env, dir)
 	return cmd.Run()
 }
 
@@ -194,8 +195,8 @@ func VerifyUpgraded(version string) error {
 }
 
 func verifyVersion(exe, version string) error {
-	cmd := exec.Command(exe, "version")
-	cmd.Env = append(os.Environ(), config.EnvNoUpdateCheck+"=1")
+	cmd := childproc.Command(context.Background(), exe, "version")
+	cmd.Env = append(cmd.Env, config.EnvNoUpdateCheck+"=1")
 	output, err := cmd.Output()
 	if err != nil {
 		return fmt.Errorf("checking the version of %s: %w", exe, err)

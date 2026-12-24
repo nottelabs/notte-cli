@@ -3,10 +3,13 @@
 package browser
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/sha1"
 	"os/exec"
 	"strings"
+
+	"github.com/nottelabs/notte-cli/internal/childproc"
 )
 
 // keyset holds the AES keys for the cookie encryption schemes seen on this OS.
@@ -47,7 +50,7 @@ func (b Browser) keyringSecret() (string, bool) {
 	if _, err := exec.LookPath("secret-tool"); err != nil {
 		return "", false
 	}
-	out, err := exec.Command("secret-tool", "lookup", "application", b.linuxKeyringApp).Output()
+	out, err := childproc.Command(context.Background(), "secret-tool", "lookup", "application", b.linuxKeyringApp).Output()
 	if err != nil {
 		return "", false
 	}

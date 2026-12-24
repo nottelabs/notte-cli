@@ -16,6 +16,8 @@ import (
 	"os/exec"
 	"runtime"
 	"strings"
+
+	"github.com/nottelabs/notte-cli/internal/childproc"
 )
 
 // macAppCLI is the tailscale CLI bundled inside the macOS app. It is tried
@@ -37,7 +39,7 @@ type Runner func(ctx context.Context, bin string, args ...string) ([]byte, error
 
 func execRunner(ctx context.Context, bin string, args ...string) ([]byte, error) {
 	var stdout, stderr bytes.Buffer
-	c := exec.CommandContext(ctx, bin, args...)
+	c := childproc.Command(ctx, bin, args...)
 	c.Stdout = &stdout
 	c.Stderr = &stderr
 	if err := c.Run(); err != nil {

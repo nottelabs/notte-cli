@@ -182,6 +182,7 @@ var directFileWriters = map[string]string{
 	"setCurrentFunction": "fixed state file in the CLI's own config directory",
 	"runSessionReplay":   "path the user typed with --path",
 	"runPageScreenshot":  "path the user typed",
+	"installSkillsTool":  "fixed files embedded in the CLI, in the CLI's own cache directory",
 }
 
 // A download saved under a name the server chose must go through
