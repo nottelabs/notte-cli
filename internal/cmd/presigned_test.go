@@ -30,7 +30,7 @@ func TestDownloadErrorsNameTheObjectWithoutItsSignature(t *testing.T) {
 	if err == nil || strings.Contains(err.Error(), "SECRET-SIG") || strings.Contains(err.Error(), "X-Amz-") {
 		t.Fatalf("function and file download error = %v", err)
 	}
-	err = downloadFile(signed, filepath.Join(t.TempDir(), "batch.json"))
+	err = downloadNetworkBatch(signed, t.TempDir(), "batch.json", false)
 	if err == nil || strings.Contains(err.Error(), "SECRET-SIG") {
 		t.Fatalf("network log download error = %v", err)
 	}

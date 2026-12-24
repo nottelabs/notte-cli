@@ -392,30 +392,7 @@ func runFilesDownload(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	if !filesDownloadForce {
-		if _, err := os.Lstat(destinationPath); err == nil {
-			return fmt.Errorf("%s already exists; use --force to overwrite it", outputPath)
-		} else if !os.IsNotExist(err) {
-			return fmt.Errorf("failed to inspect destination: %w", err)
-		}
-	}
-	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".notte-download-*")
-	if err != nil {
-		return err
-	}
-	temporaryPath := temporary.Name()
-	defer func() { _ = os.Remove(temporaryPath) }()
-	if _, err := io.Copy(temporary, resp.Body); err != nil {
-		_ = temporary.Close()
-		return err
-	}
-	if err := temporary.Close(); err != nil {
-		return err
-	}
-	if err := placeDownload(temporaryPath, destinationPath, filesDownloadForce); err != nil {
-		if errors.Is(err, fs.ErrExist) {
-			return fmt.Errorf("%s already exists; use --force to overwrite it", outputPath)
-		}
+	if err := saveDownload(resp.Body, destinationPath, outputPath, filesDownloadForce); err != nil {
 		return err
 	}
 	return printDone(fmt.Sprintf("Downloaded file %s to %s", fileID, outputPath), map[string]any{
@@ -429,11 +406,69 @@ func runFilesDownload(cmd *cobra.Command, args []string) error {
 // name in the current directory. Only its last element is kept; a name that
 // would resolve to the directory itself or its parent is refused.
 func downloadFileName(name string) (string, error) {
-	base := filepath.Base(filepath.FromSlash(name))
-	if base == "." || base == ".." || base == string(filepath.Separator) || strings.TrimSpace(base) == "" {
+	base, ok := safeDownloadName(name)
+	if !ok {
 		return "", fmt.Errorf("refusing to save the download under the name %q; choose one with --path", name)
 	}
 	return base, nil
+}
+
+// safeDownloadName reduces a name the server chose to its last element. It
+// reports false when nothing usable is left: an empty name, or one that
+// would resolve to the directory itself or its parent.
+func safeDownloadName(name string) (string, bool) {
+	base := filepath.Base(filepath.FromSlash(name))
+	if base == "." || base == ".." || base == string(filepath.Separator) || strings.TrimSpace(base) == "" {
+		return "", false
+	}
+	return base, true
+}
+
+// refuseExistingDownload fails when anything, a symlink included, already
+// has the destination's name. shownPath is the name the error gives.
+func refuseExistingDownload(destinationPath, shownPath string) error {
+	if _, err := os.Lstat(destinationPath); err == nil {
+		return fmt.Errorf("%s already exists; use --force to overwrite it", shownPath)
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("failed to inspect destination: %w", err)
+	}
+	return nil
+}
+
+// saveDownload writes a download to destinationPath. Every command that saves
+// a download under a name the server chose goes through it, so none can
+// replace a file of the user's. Without force it never replaces an existing
+// entry and never follows a symlink, even one created while the body is
+// read; with force it replaces the entry itself, a symlink included, never
+// the file a symlink points to. The body goes to a temporary file next to the
+// destination first, so a failed download leaves nothing behind. shownPath is
+// the name errors give.
+func saveDownload(body io.Reader, destinationPath, shownPath string, force bool) error {
+	if !force {
+		if err := refuseExistingDownload(destinationPath, shownPath); err != nil {
+			return err
+		}
+	}
+	temporary, err := os.CreateTemp(filepath.Dir(destinationPath), ".notte-download-*")
+	if err != nil {
+		return err
+	}
+	temporaryPath := temporary.Name()
+	defer func() { _ = os.Remove(temporaryPath) }()
+	if _, err := io.Copy(temporary, body); err != nil {
+		_ = temporary.Close()
+		return err
+	}
+	if err := temporary.Close(); err != nil {
+		return err
+	}
+	if err := placeDownload(temporaryPath, destinationPath, force); err != nil {
+		if errors.Is(err, fs.ErrExist) {
+			return fmt.Errorf("%s already exists; use --force to overwrite it", shownPath)
+		}
+		return err
+	}
+	return nil
 }
 
 // linkFile is replaced in tests to stand in for a file system without hard
