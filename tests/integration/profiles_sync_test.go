@@ -57,8 +57,9 @@ func TestProfilesSyncStorageOnlyAndMixed(t *testing.T) {
 				defer func() { _ = conn.Close() }()
 				for {
 					var request struct {
-						ID     int    `json:"id"`
-						Method string `json:"method"`
+						ID     int            `json:"id"`
+						Method string         `json:"method"`
+						Params map[string]any `json:"params"`
 					}
 					if err := conn.ReadJSON(&request); err != nil {
 						return
@@ -67,7 +68,14 @@ func TestProfilesSyncStorageOnlyAndMixed(t *testing.T) {
 					switch request.Method {
 					case "Network.getAllCookies":
 						result = map[string]any{"cookies": cookies}
+					case "Page.getFrameTree":
+						result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": "https://example.com"}}}
+					case "Page.createIsolatedWorld":
+						result = map[string]any{"executionContextId": 7}
 					case "Runtime.evaluate":
+						if request.Params["contextId"] != float64(7) {
+							t.Error("page scripts must run in the isolated world")
+						}
 						result = map[string]any{"result": map[string]any{"value": string(snapshot)}}
 					default:
 						t.Errorf("unexpected browser operation %q", request.Method)

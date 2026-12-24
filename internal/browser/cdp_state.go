@@ -49,7 +49,103 @@ func (c *cdpConnection) call(method string, params any, result any) error {
 	}
 }
 
+// readWebStorage runs in the page world of evaluateInPageWorld, never in the
+// page's own world, where the page can replace JSON, Object and every other
+// built-in this reads with.
 const readWebStorage = `(() => JSON.stringify({origin:location.origin,local:Object.fromEntries(Object.entries(localStorage)),session:Object.fromEntries(Object.entries(sessionStorage))}))()`
+
+// pageWorldName names the isolated world the sync reads pages in.
+const pageWorldName = "notte-profile-sync"
+
+// pageWorld is a page as the browser sees it: the origin of its main frame,
+// which the browser computes and the page cannot report for itself, and an
+// isolated JavaScript world in that frame. The world shares the page's DOM and
+// storage but not its JavaScript objects, so the page's changes to built-ins,
+// prototypes and globals do not apply to code that runs there.
+type pageWorld struct {
+	origin    string
+	contextID int
+}
+
+// openPageWorld finds the page's main frame origin, within domains, and
+// creates the isolated world every read of the page runs in. targetURL is the
+// page's URL in the debugger's target list, when it gave one; the main frame
+// must be on the same origin.
+func openPageWorld(c *cdpConnection, targetURL string, domains []string) (pageWorld, error) {
+	var tree struct {
+		FrameTree struct {
+			Frame struct {
+				ID             string `json:"id"`
+				SecurityOrigin string `json:"securityOrigin"`
+			} `json:"frame"`
+		} `json:"frameTree"`
+	}
+	if err := c.call("Page.getFrameTree", map[string]any{}, &tree); err != nil {
+		return pageWorld{}, err
+	}
+	frame := tree.FrameTree.Frame
+	origin, allowed := storageOrigin(frame.SecurityOrigin, domains)
+	if !allowed || frame.ID == "" {
+		if targetURL == "" {
+			// A page WebSocket URL names no page, so nothing selected it before.
+			return pageWorld{}, fmt.Errorf("the page at --cdp-url is not an HTTP(S) site --domain selects")
+		}
+		return pageWorld{}, fmt.Errorf("selected page changed origin during sync; retry")
+	}
+	if targetURL != "" {
+		if listed, ok := pageOrigin(targetURL, domains); !ok || listed != origin {
+			return pageWorld{}, fmt.Errorf("selected page changed origin during sync; retry")
+		}
+	}
+	var world struct {
+		ExecutionContextID int `json:"executionContextId"`
+	}
+	if err := c.call("Page.createIsolatedWorld", map[string]any{"frameId": frame.ID, "worldName": pageWorldName}, &world); err != nil {
+		return pageWorld{}, err
+	}
+	if world.ExecutionContextID == 0 {
+		return pageWorld{}, fmt.Errorf("browser refused snapshot operation Page.createIsolatedWorld")
+	}
+	return pageWorld{origin: origin, contextID: world.ExecutionContextID}, nil
+}
+
+// evaluateInPageWorld runs expression in the page's isolated world and returns
+// the string it evaluates to. Every script the sync runs in a page goes
+// through here: TestPageScriptsRunOnlyInTheIsolatedWorld fails on any other
+// Runtime.evaluate. The page can still choose what its own storage holds, so
+// callers file the result under world.origin and refuse an answer for any
+// other origin.
+func evaluateInPageWorld(c *cdpConnection, world pageWorld, expression string, awaitPromise bool) (string, bool, error) {
+	var evaluated struct {
+		Result struct {
+			Value string `json:"value"`
+		} `json:"result"`
+		Exception json.RawMessage `json:"exceptionDetails"`
+	}
+	params := map[string]any{"expression": expression, "contextId": world.contextID, "returnByValue": true}
+	if awaitPromise {
+		params["awaitPromise"] = true
+	}
+	if err := c.call("Runtime.evaluate", params, &evaluated); err != nil {
+		return "", false, err
+	}
+	return evaluated.Result.Value, len(evaluated.Exception) == 0, nil
+}
+
+// pageOrigin is the origin of a page URL, within domains.
+func pageOrigin(raw string, domains []string) (string, bool) {
+	pageURL, err := url.Parse(raw)
+	if err != nil {
+		return "", false
+	}
+	pageURL.Path = ""
+	pageURL.RawPath = ""
+	pageURL.RawQuery = ""
+	pageURL.ForceQuery = false
+	pageURL.Fragment = ""
+	pageURL.RawFragment = ""
+	return storageOrigin(pageURL.String(), domains)
+}
 
 // ReadCDPState reads live first-party contexts without navigating or modifying
 // pages. Distinct tab sessions for one origin cannot fit the cloud profile
@@ -99,24 +195,12 @@ func ReadCDPState(ctx context.Context, endpoint string, domains []string) (State
 			continue
 		}
 		if target.URL != "" {
-			if _, ok := storageOrigin(target.URL, domains); !ok {
-				// Target URLs include paths, but storageOrigin deliberately accepts
-				// origins only. Normalize the URL before selecting the page.
-				pageURL, e := url.Parse(target.URL)
-				if e != nil {
-					continue
-				}
-				pageURL.Path = ""
-				pageURL.RawQuery = ""
-				pageURL.Fragment = ""
-				pageURL.RawPath = ""
-				if _, ok = storageOrigin(pageURL.String(), domains); !ok {
-					continue
-				}
+			if _, ok := pageOrigin(target.URL, domains); !ok {
+				continue
 			}
 		}
 		pages++
-		if err := readTarget(ctx, target.WebSocket, domains, &state, seenCookies); err != nil {
+		if err := readTarget(ctx, target.WebSocket, target.URL, domains, &state, seenCookies); err != nil {
 			return State{}, err
 		}
 	}
@@ -129,7 +213,7 @@ func ReadCDPState(ctx context.Context, endpoint string, domains []string) (State
 	return state, checkStateSize(state)
 }
 
-func readTarget(ctx context.Context, endpoint string, domains []string, state *State, cookies map[string]Cookie) error {
+func readTarget(ctx context.Context, endpoint, targetURL string, domains []string, state *State, cookies map[string]Cookie) error {
 	conn, _, err := websocket.DefaultDialer.DialContext(ctx, endpoint, nil)
 	if err != nil {
 		return fmt.Errorf("cannot connect to browser page debugger")
@@ -183,16 +267,15 @@ func readTarget(ctx context.Context, endpoint string, domains []string, state *S
 		}
 		cookies[key] = cookie
 	}
-	var evaluated struct {
-		Result struct {
-			Value string `json:"value"`
-		} `json:"result"`
-		Exception json.RawMessage `json:"exceptionDetails"`
-	}
-	if err := c.call("Runtime.evaluate", map[string]any{"expression": readWebStorage, "returnByValue": true}, &evaluated); err != nil {
+	world, err := openPageWorld(&c, targetURL, domains)
+	if err != nil {
 		return err
 	}
-	if len(evaluated.Exception) > 0 {
+	value, ok, err := evaluateInPageWorld(&c, world, readWebStorage, false)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		return fmt.Errorf("browser storage is unavailable on a selected page")
 	}
 	var snapshot struct {
@@ -200,14 +283,16 @@ func readTarget(ctx context.Context, endpoint string, domains []string, state *S
 		Local   map[string]string `json:"local"`
 		Session map[string]string `json:"session"`
 	}
-	if !validJSONUnicode(evaluated.Result.Value) {
+	if !validJSONUnicode(value) {
 		return fmt.Errorf("live storage contains unsupported Unicode; nothing was uploaded")
 	}
-	if err := json.Unmarshal([]byte(evaluated.Result.Value), &snapshot); err != nil {
+	if err := json.Unmarshal([]byte(value), &snapshot); err != nil {
 		return fmt.Errorf("invalid browser storage snapshot")
 	}
-	origin, allowed := storageOrigin(snapshot.Origin, domains)
-	if !allowed {
+	// The world reads the frame the browser named: an answer for another
+	// origin means the page navigated in between.
+	origin := world.origin
+	if reported, ok := storageOrigin(snapshot.Origin, domains); !ok || reported != origin {
 		return fmt.Errorf("selected page changed origin during sync; retry")
 	}
 	for _, item := range []struct {
@@ -219,12 +304,13 @@ func readTarget(ctx context.Context, endpoint string, domains []string, state *S
 		}
 		item.target[origin] = item.source
 	}
-	return readTargetOPFS(&c, origin, state)
+	return readTargetOPFS(&c, world, state)
 }
 
 // readTargetOPFS reads the page's allowed OPFS files (authOPFSFiles), once per
 // origin: every tab of an origin shares its file system.
-func readTargetOPFS(c *cdpConnection, origin string, state *State) error {
+func readTargetOPFS(c *cdpConnection, world pageWorld, state *State) error {
+	origin := world.origin
 	entries := authOPFSFiles[origin]
 	if len(entries) == 0 {
 		return nil
@@ -240,17 +326,12 @@ func readTargetOPFS(c *cdpConnection, origin string, state *State) error {
 	if err != nil {
 		return err
 	}
-	var evaluated struct {
-		Result struct {
-			Value string `json:"value"`
-		} `json:"result"`
-		Exception json.RawMessage `json:"exceptionDetails"`
-	}
 	expression := readOPFSScript + "(" + string(encoded) + ", " + strconv.Itoa(MaxOPFSFileBytes) + ")"
-	if err := c.call("Runtime.evaluate", map[string]any{"expression": expression, "awaitPromise": true, "returnByValue": true}, &evaluated); err != nil {
+	value, ok, err := evaluateInPageWorld(c, world, expression, true)
+	if err != nil {
 		return err
 	}
-	if len(evaluated.Exception) > 0 {
+	if !ok {
 		return fmt.Errorf("the origin private file system is unavailable on a selected page")
 	}
 	var snapshot struct {
@@ -258,7 +339,7 @@ func readTargetOPFS(c *cdpConnection, origin string, state *State) error {
 		Files   []OPFSFile `json:"files"`
 		Skipped int        `json:"skipped"`
 	}
-	if err := json.Unmarshal([]byte(evaluated.Result.Value), &snapshot); err != nil {
+	if err := json.Unmarshal([]byte(value), &snapshot); err != nil {
 		return fmt.Errorf("invalid origin private file system snapshot")
 	}
 	if snapshot.Origin != origin {

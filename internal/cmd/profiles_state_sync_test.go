@@ -39,14 +39,23 @@ func liveSyncValueFixture(t *testing.T, value string) string {
 		defer func() { _ = conn.Close() }()
 		for {
 			var request struct {
-				ID     int    `json:"id"`
-				Method string `json:"method"`
+				ID     int            `json:"id"`
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
 			}
 			if err := conn.ReadJSON(&request); err != nil {
 				return
 			}
 			var result any = map[string]any{"cookies": []any{}}
-			if request.Method == "Runtime.evaluate" {
+			switch request.Method {
+			case "Page.getFrameTree":
+				result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": "https://bsky.app"}}}
+			case "Page.createIsolatedWorld":
+				result = map[string]any{"executionContextId": 7}
+			case "Runtime.evaluate":
+				if request.Params["contextId"] != float64(7) {
+					t.Error("page scripts must run in the isolated world")
+				}
 				local := map[string]string{}
 				if value != "" {
 					local["BSKY_STORAGE"] = value

@@ -5,8 +5,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -59,9 +64,19 @@ func cdpFixture(t *testing.T, sessions []string, fail bool, rawSnapshots ...stri
 			switch req.Method {
 			case "Network.getAllCookies":
 				result = map[string]any{"cookies": []map[string]any{{"name": "login", "value": "synthetic-cookie", "domain": "bsky.app", "path": "/", "session": true}, {"name": "other", "value": "unrelated-private", "domain": "unrelated.test", "path": "/"}, {"name": "partitioned", "value": "excluded", "domain": "bsky.app", "path": "/", "partitionKey": map[string]any{"topLevelSite": "https://other.test"}}}}
+			case "Page.getFrameTree":
+				result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": "https://bsky.app"}}}
+			case "Page.createIsolatedWorld":
+				if req.Params["frameId"] != "main" {
+					t.Error("isolated world must be created in the main frame")
+				}
+				result = map[string]any{"executionContextId": 7}
 			case "Runtime.evaluate":
 				if req.Params["expression"] != readWebStorage {
 					t.Error("snapshot must only read storage")
+				}
+				if req.Params["contextId"] != float64(7) {
+					t.Error("page scripts must run in the isolated world")
 				}
 				snapshot, _ := json.Marshal(map[string]any{"origin": "https://bsky.app", "local": map[string]string{"BSKY_STORAGE": "synthetic-local-login"}, "session": map[string]string{"tab": sessions[index]}})
 				if len(rawSnapshots) > 0 {
@@ -242,7 +257,14 @@ func xChatFixture(t *testing.T, opfs map[string]any, reads *int) *httptest.Serve
 			switch req.Method {
 			case "Network.getAllCookies":
 				result = map[string]any{"cookies": []map[string]any{{"name": "auth_token", "value": "synthetic", "domain": ".x.com", "path": "/", "session": true}}}
+			case "Page.getFrameTree":
+				result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": "https://x.com"}}}
+			case "Page.createIsolatedWorld":
+				result = map[string]any{"executionContextId": 7}
 			case "Runtime.evaluate":
+				if req.Params["contextId"] != float64(7) {
+					t.Error("page scripts must run in the isolated world")
+				}
 				expression, _ := req.Params["expression"].(string)
 				var value []byte
 				switch {
@@ -317,5 +339,134 @@ func TestLiveStateRefusesAnOPFSFileProfilesDoNotKeep(t *testing.T) {
 	s := xChatFixture(t, map[string]any{"origin": "https://x.com", "files": []OPFSFile{file}, "skipped": 0}, &reads)
 	if _, err := ReadCDPState(context.Background(), s.URL, []string{"x.com"}); err == nil {
 		t.Fatal("a file outside the allowlist was accepted")
+	}
+}
+
+// pageFixture serves one page target listed at targetURL whose main frame the
+// browser reports on frameOrigin and whose storage read answers snapshot.
+func pageFixture(t *testing.T, targetURL, frameOrigin, snapshot string) *httptest.Server {
+	t.Helper()
+	var server *httptest.Server
+	upgrader := websocket.Upgrader{}
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/json/list" {
+			_ = json.NewEncoder(w).Encode([]map[string]string{{"type": "page", "url": targetURL, "webSocketDebuggerUrl": strings.Replace(server.URL, "http:", "ws:", 1) + "/page"}})
+			return
+		}
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		for {
+			var req struct {
+				ID     int    `json:"id"`
+				Method string `json:"method"`
+			}
+			if err := conn.ReadJSON(&req); err != nil {
+				return
+			}
+			var result any
+			switch req.Method {
+			case "Network.getAllCookies":
+				result = map[string]any{"cookies": []any{}}
+			case "Page.getFrameTree":
+				result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": frameOrigin}}}
+			case "Page.createIsolatedWorld":
+				result = map[string]any{"executionContextId": 7}
+			case "Runtime.evaluate":
+				result = map[string]any{"result": map[string]any{"type": "string", "value": snapshot}}
+			default:
+				t.Error("unexpected CDP command", req.Method)
+				return
+			}
+			if err := conn.WriteJSON(map[string]any{"id": req.ID, "result": result}); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// Storage is filed under the origin of the tab it came from: an answer naming
+// another origin, even one --domain allows, is refused rather than saved for it.
+func TestLiveStateRefusesStorageForAnotherOrigin(t *testing.T) {
+	for _, tc := range []struct{ name, targetURL, frameOrigin, reported string }{
+		{"answer names a sibling", "https://evil.bsky.app/", "https://evil.bsky.app", "https://bsky.app"},
+		{"answer names a parent", "https://bsky.app/feed", "https://bsky.app", "https://admin.bsky.app"},
+		{"answer changes the scheme", "https://bsky.app/", "https://bsky.app", "http://bsky.app"},
+		{"answer changes the port", "https://bsky.app/", "https://bsky.app", "https://bsky.app:8443"},
+		{"frame differs from the listed tab", "https://evil.bsky.app/", "https://bsky.app", "https://bsky.app"},
+		{"frame outside --domain", "https://bsky.app/", "https://other.test", "https://bsky.app"},
+		{"opaque frame origin", "https://bsky.app/", "null", "https://bsky.app"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			snapshot, _ := json.Marshal(map[string]any{"origin": tc.reported, "local": map[string]string{"login": "ATTACKER"}, "session": map[string]string{}})
+			s := pageFixture(t, tc.targetURL, tc.frameOrigin, string(snapshot))
+			state, err := ReadCDPState(context.Background(), s.URL, []string{"bsky.app"})
+			if err == nil || len(state.LocalStorage) > 0 {
+				t.Fatalf("storage filed under an origin the tab is not on: %v", state.LocalStorage)
+			}
+		})
+	}
+	// A page WebSocket URL names no page: the frame origin alone selects it.
+	s := pageFixture(t, "", "https://other.test", "{}")
+	page := strings.Replace(s.URL, "http:", "ws:", 1) + "/page"
+	if _, err := ReadCDPState(context.Background(), page, []string{"bsky.app"}); err == nil || !strings.Contains(err.Error(), "not an HTTP(S) site --domain selects") {
+		t.Fatalf("a page outside --domain was read through its WebSocket URL: %v", err)
+	}
+	// Case in the listed URL does not change the origin.
+	snapshot, _ := json.Marshal(map[string]any{"origin": "https://bsky.app", "local": map[string]string{"login": "own"}, "session": map[string]string{}})
+	s = pageFixture(t, "https://BSKY.app/feed", "https://bsky.app", string(snapshot))
+	state, err := ReadCDPState(context.Background(), s.URL, []string{"bsky.app"})
+	if err != nil || state.LocalStorage["https://bsky.app"]["login"] != "own" {
+		t.Fatalf("the tab's own storage was refused: %v", err)
+	}
+}
+
+// Every script the live sync runs in a page goes through evaluateInPageWorld,
+// which runs it in an isolated world: in the page's own world the page can
+// replace the built-ins the script reads with. This fails when any other code
+// in the module names a CDP method that runs script.
+func TestPageScriptsRunOnlyInTheIsolatedWorld(t *testing.T) {
+	scriptMethods := map[string]bool{`"Runtime.evaluate"`: true, `"Runtime.callFunctionOn"`: true, `"Runtime.compileScript"`: true, `"Runtime.runScript"`: true, `"Page.addScriptToEvaluateOnNewDocument"`: true}
+	root := filepath.Join("..", "..")
+	found := 0
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if entry.IsDir() && (entry.Name() == ".git" || entry.Name() == "testdata" || entry.Name() == "node_modules") {
+			return filepath.SkipDir
+		}
+		if entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+			return nil
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		if err != nil {
+			return err
+		}
+		for _, decl := range file.Decls {
+			ast.Inspect(decl, func(node ast.Node) bool {
+				literal, ok := node.(*ast.BasicLit)
+				if !ok || literal.Kind != token.STRING || !scriptMethods[literal.Value] {
+					return true
+				}
+				fn, ok := decl.(*ast.FuncDecl)
+				if !ok || fn.Name.Name != "evaluateInPageWorld" || !strings.HasSuffix(filepath.ToSlash(path), "internal/browser/cdp_state.go") {
+					t.Errorf("%s runs page script with %s outside evaluateInPageWorld", path, literal.Value)
+				}
+				found++
+				return true
+			})
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found != 1 {
+		t.Fatalf("found %d script-running CDP calls, want exactly the one in evaluateInPageWorld", found)
 	}
 }
