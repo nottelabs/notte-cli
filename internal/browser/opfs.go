@@ -69,7 +69,8 @@ func encodeOPFSFile(path string, data []byte) (OPFSFile, error) {
 // readOPFSScript reads a live page's allowed OPFS files ({directory, name}
 // entries, name a full-match regex), gzipped in the page, as
 // {origin, files: [{path, size, gzip_base64}], skipped}: a file over maxBytes
-// is counted in skipped, not read. It never creates a directory or file.
+// is counted in skipped, not read. It never creates a directory or file. Like
+// readWebStorage, it runs only through evaluateInPageWorld.
 const readOPFSScript = `(async (entries, maxBytes) => {
   const encode = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); };
   const files = [];

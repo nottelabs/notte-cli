@@ -5,8 +5,10 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -110,7 +112,7 @@ func runProfilesSync(cmd *cobra.Command, args []string) error {
 		}
 	}
 	printCookieSummary(browser.ReadResult{Cookies: result.Cookies}, cookies)
-	PrintInfo(fmt.Sprintf("Web storage: %d localStorage origins, %d sessionStorage origins.", len(result.LocalStorage), len(result.SessionStorage)))
+	printStorageSummary(result)
 	if files := opfsFiles(result.OPFS); files > 0 {
 		PrintInfo(fmt.Sprintf("X Chat: %d key file(s) included.", files))
 	}
@@ -439,6 +441,57 @@ func printCookieSummary(result browser.ReadResult, cookies []api.Cookie) {
 	}
 	if result.DecryptFailures > 0 {
 		PrintInfo(fmt.Sprintf("(%d cookies could not be decrypted and were skipped)", result.DecryptFailures))
+	}
+}
+
+// storageOriginKinds returns each origin whose web storage or key files the
+// upload replaces in the profile, sorted, with what it holds for it.
+func storageOriginKinds(state browser.State) []struct {
+	Origin string
+	Kinds  string
+} {
+	kinds := map[string][]string{}
+	for _, part := range []struct {
+		name    string
+		origins []string
+	}{
+		{"localStorage", slices.Collect(maps.Keys(state.LocalStorage))},
+		{"sessionStorage", slices.Collect(maps.Keys(state.SessionStorage))},
+		{"X Chat key files", slices.Collect(maps.Keys(state.OPFS))},
+	} {
+		for _, origin := range part.origins {
+			kinds[origin] = append(kinds[origin], part.name)
+		}
+	}
+	origins := slices.Sorted(maps.Keys(kinds))
+	out := make([]struct {
+		Origin string
+		Kinds  string
+	}, 0, len(origins))
+	for _, origin := range origins {
+		out = append(out, struct {
+			Origin string
+			Kinds  string
+		}{origin, strings.Join(kinds[origin], ", ")})
+	}
+	return out
+}
+
+// printStorageSummary names the origins whose saved web storage the upload
+// replaces, so the user sees which sites it touches before confirming.
+func printStorageSummary(state browser.State) {
+	PrintInfo(fmt.Sprintf("Web storage: %d localStorage origins, %d sessionStorage origins.", len(state.LocalStorage), len(state.SessionStorage)))
+	if IsJSONOutput() {
+		return
+	}
+	origins := storageOriginKinds(state)
+	const maxShown = 12
+	for i, origin := range origins {
+		if i == maxShown {
+			PrintInfo(fmt.Sprintf("  ... and %d more origins", len(origins)-maxShown))
+			break
+		}
+		PrintInfo(fmt.Sprintf("  %-40s %s", origin.Origin, origin.Kinds))
 	}
 }
 
