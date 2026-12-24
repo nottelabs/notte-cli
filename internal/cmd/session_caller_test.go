@@ -328,6 +328,40 @@ func TestCurrentSession_TwoCallersKeepTheirOwnSession(t *testing.T) {
 }
 
 // A pin survives another program starting and stopping its own session.
+func TestCurrentSession_PauseLeavesAnotherCallersSessionAlone(t *testing.T) {
+	setupCallerTest(t)
+	expiry := time.Now().Add(time.Hour).Truncate(time.Second)
+	for _, caller := range []string{"a", "b"} {
+		asCaller(t, caller)
+		if err := setCurrentSession("sess_" + caller); err != nil {
+			t.Fatal(err)
+		}
+		if err := setCurrentSessionExpiry(expiry); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	asCaller(t, "a")
+	notePausedSession("sess_a", "https://example.test/a")
+	if _, err := getCurrentSessionExpiry(); err == nil {
+		t.Error("the paused session's expiry should be cleared")
+	}
+	if viewer := getCurrentViewerURL(); viewer != "https://example.test/a" {
+		t.Errorf("viewer URL of the resumed session: %q", viewer)
+	}
+	// The machine-wide record belongs to b, which set it last.
+	_, global, err := sessionStateDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := readStateFile(global, config.CurrentSessionExpiryFile); !ok {
+		t.Error("b's machine-wide expiry should stay")
+	}
+	if viewer, _ := readStateFile(global, config.CurrentViewerURLFile); viewer != "" {
+		t.Errorf("a's viewer URL was written over b's: %q", viewer)
+	}
+}
+
 func TestCurrentSession_PinSurvivesOtherCallers(t *testing.T) {
 	server := setupCallerTest(t)
 	server.AddResponse("/sessions", 200, `{"items": [

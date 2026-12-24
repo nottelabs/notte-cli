@@ -210,6 +210,21 @@ func forgetSession(id string) {
 	})
 }
 
+// notePausedSession updates what is stored about id wherever it is the current
+// session. Time paused moves the end of its lifetime, so the stored expiry is
+// wrong; a resume also answers a new viewer link.
+func notePausedSession(id, viewerURL string) {
+	_ = eachStateDir(func(dir string, _ bool) error {
+		if current, ok := readStateFile(dir, config.CurrentSessionFile); !ok || current != id {
+			return nil
+		}
+		if viewerURL != "" {
+			_ = writeStateFile(dir, config.CurrentViewerURLFile, viewerURL)
+		}
+		return removeStateFile(dir, config.CurrentSessionExpiryFile)
+	})
+}
+
 // setCurrentViewerURL saves the current session's viewer URL
 func setCurrentViewerURL(url string) error {
 	return eachStateDir(func(dir string, _ bool) error {
@@ -1230,14 +1245,14 @@ func runSessionPause(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("API request failed: %w", err)
 	}
 	if err := HandleAPIResponse(resp.HTTPResponse, resp.Body); err != nil {
+		if resp.HTTPResponse.Header.Get(errorClassHeader) == errorClassPauseUnconfirmed {
+			notePausedSession(sessionID, "") // the API marked it paused
+		}
 		return err
 	}
 
-	// It stays the current session, so "sessions resume" needs no ID. Its time
-	// paused moves the end of its lifetime, so the stored expiry is wrong now.
-	if current, _ := storedCurrentSession(); current == sessionID {
-		_ = clearCurrentSessionExpiry()
-	}
+	// It stays the current session, so "sessions resume" needs no ID.
+	notePausedSession(sessionID, "")
 
 	return printDone("Paused session "+sessionID, map[string]any{
 		"id":     sessionID,
@@ -1268,8 +1283,8 @@ func runSessionResume(cmd *cobra.Command, args []string) error {
 		return err
 	}
 
-	if current, _ := storedCurrentSession(); current == sessionID && resp.JSON200 != nil && deref(resp.JSON200.ViewerUrl) != "" {
-		_ = setCurrentViewerURL(*resp.JSON200.ViewerUrl)
+	if resp.JSON200 != nil {
+		notePausedSession(sessionID, deref(resp.JSON200.ViewerUrl))
 	}
 
 	// JSON output is the whole session, as for a start: its CDP URL is new.

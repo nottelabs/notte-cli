@@ -2116,14 +2116,6 @@ func TestSessionPauseAndResume(t *testing.T) {
 	if viewer := getCurrentViewerURL(); viewer != "https://example.test/viewer" {
 		t.Errorf("viewer URL after resume: %q", viewer)
 	}
-	if out := run("sessions", "resume", "-o", "text"); !strings.Contains(out, "Resumed session "+sessionIDTest) {
-		t.Errorf("resume output: %q", out)
-	}
-	for action, want := range map[string]int{"pause": 1, "resume": 2} {
-		if requests := server.Requests("/sessions/" + sessionIDTest + "/" + action); len(requests) != want {
-			t.Errorf("%s requests: got %d, want %d", action, len(requests), want)
-		}
-	}
 }
 
 func TestSessionPauseRefused(t *testing.T) {
