@@ -42,7 +42,12 @@ func ChromiumForTest(t *testing.T) string {
 func StartChromium(t *testing.T, pages ...string) string {
 	t.Helper()
 	binary := ChromiumForTest(t)
-	profile := t.TempDir()
+	// Not t.TempDir: its cleanup fails the test when the browser's helper
+	// processes are still writing to the profile as it is removed.
+	profile, err := os.MkdirTemp("", "notte-chromium-")
+	if err != nil {
+		t.Fatal(err)
+	}
 	args := []string{
 		"--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile,
 		"--use-mock-keychain", "--password-store=basic", "--no-first-run", "--no-default-browser-check",
@@ -57,9 +62,25 @@ func StartChromium(t *testing.T, pages ...string) string {
 	if err := cmd.Start(); err != nil {
 		t.Skipf("cannot start Chromium: %v", err)
 	}
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
 	t.Cleanup(func() {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
+		// Ask the browser to quit first, so it stops its helper processes
+		// itself; os.Interrupt is not supported on Windows, where Kill follows.
+		_ = cmd.Process.Signal(os.Interrupt)
+		select {
+		case <-exited:
+		case <-time.After(5 * time.Second):
+			_ = cmd.Process.Kill()
+			<-exited
+		}
+		for range 50 {
+			if os.RemoveAll(profile) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		t.Logf("could not remove the test browser profile %s", profile)
 	})
 	portFile := filepath.Join(profile, "DevToolsActivePort")
 	deadline := time.Now().Add(30 * time.Second)
