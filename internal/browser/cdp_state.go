@@ -18,6 +18,17 @@ import (
 type cdpConnection struct {
 	conn *websocket.Conn
 	id   int
+	// worlds holds the isolated worlds named pageWorldName that the browser
+	// announced (Runtime.executionContextCreated), by execution context id.
+	worlds map[int]announcedWorld
+}
+
+// announcedWorld is an isolated world as the browser announced it: its frame
+// and the id that is unique across the browser, unlike the execution context
+// id, which another renderer process can give to one of its own contexts.
+type announcedWorld struct {
+	uniqueID string
+	frameID  string
 }
 
 func (c *cdpConnection) call(method string, params any, result any) error {
@@ -28,6 +39,8 @@ func (c *cdpConnection) call(method string, params any, result any) error {
 	for {
 		var message struct {
 			ID     int             `json:"id"`
+			Method string          `json:"method"`
+			Params json.RawMessage `json:"params"`
 			Result json.RawMessage `json:"result"`
 			Error  *struct {
 				Code int `json:"code"`
@@ -35,6 +48,9 @@ func (c *cdpConnection) call(method string, params any, result any) error {
 		}
 		if err := c.conn.ReadJSON(&message); err != nil {
 			return fmt.Errorf("browser disconnected or snapshot timed out; nothing was uploaded")
+		}
+		if message.Method != "" {
+			c.event(message.Method, message.Params)
 		}
 		if message.ID != c.id {
 			continue
@@ -47,6 +63,31 @@ func (c *cdpConnection) call(method string, params any, result any) error {
 		}
 		return nil
 	}
+}
+
+// event records the isolated worlds the sync created from the browser's
+// announcements, and ignores every other event.
+func (c *cdpConnection) event(method string, params json.RawMessage) {
+	if method != "Runtime.executionContextCreated" {
+		return
+	}
+	var created struct {
+		Context struct {
+			ID       int    `json:"id"`
+			UniqueID string `json:"uniqueId"`
+			Name     string `json:"name"`
+			AuxData  struct {
+				FrameID string `json:"frameId"`
+			} `json:"auxData"`
+		} `json:"context"`
+	}
+	if json.Unmarshal(params, &created) != nil || created.Context.Name != pageWorldName || created.Context.UniqueID == "" {
+		return
+	}
+	if c.worlds == nil {
+		c.worlds = map[int]announcedWorld{}
+	}
+	c.worlds[created.Context.ID] = announcedWorld{uniqueID: created.Context.UniqueID, frameID: created.Context.AuxData.FrameID}
 }
 
 // readWebStorage runs in the page world of evaluateInPageWorld, never in the
@@ -63,8 +104,12 @@ const pageWorldName = "notte-profile-sync"
 // storage but not its JavaScript objects, so the page's changes to built-ins,
 // prototypes and globals do not apply to code that runs there.
 type pageWorld struct {
-	origin    string
-	contextID int
+	origin string
+	// uniqueContextID names the world across the browser. Reads select it by
+	// this id, not by its execution context id: after a process swap the new
+	// renderer can reuse that number for the page's own world, while a unique
+	// id that no longer exists fails the read.
+	uniqueContextID string
 }
 
 // openPageWorld finds the page's main frame origin, within domains, and
@@ -97,16 +142,24 @@ func openPageWorld(c *cdpConnection, targetURL string, domains []string) (pageWo
 			return pageWorld{}, fmt.Errorf("selected page changed origin during sync; retry")
 		}
 	}
+	// Runtime.enable makes the browser announce each new world with its
+	// unique id; Page.createIsolatedWorld answers only the context id.
+	if err := c.call("Runtime.enable", map[string]any{}, &struct{}{}); err != nil {
+		return pageWorld{}, err
+	}
 	var world struct {
 		ExecutionContextID int `json:"executionContextId"`
 	}
 	if err := c.call("Page.createIsolatedWorld", map[string]any{"frameId": frame.ID, "worldName": pageWorldName}, &world); err != nil {
 		return pageWorld{}, err
 	}
-	if world.ExecutionContextID == 0 {
-		return pageWorld{}, fmt.Errorf("browser refused snapshot operation Page.createIsolatedWorld")
+	announced, ok := c.worlds[world.ExecutionContextID]
+	if world.ExecutionContextID == 0 || !ok || announced.frameID != frame.ID {
+		// The browser announces the world before it answers; a world it did
+		// not announce in this frame is not the one the reads must run in.
+		return pageWorld{}, fmt.Errorf("browser did not confirm the isolated world for a selected page; retry")
 	}
-	return pageWorld{origin: origin, contextID: world.ExecutionContextID}, nil
+	return pageWorld{origin: origin, uniqueContextID: announced.uniqueID}, nil
 }
 
 // evaluateInPageWorld runs expression in the page's isolated world and returns
@@ -122,7 +175,7 @@ func evaluateInPageWorld(c *cdpConnection, world pageWorld, expression string, a
 		} `json:"result"`
 		Exception json.RawMessage `json:"exceptionDetails"`
 	}
-	params := map[string]any{"expression": expression, "contextId": world.contextID, "returnByValue": true}
+	params := map[string]any{"expression": expression, "uniqueContextId": world.uniqueContextID, "returnByValue": true}
 	if awaitPromise {
 		params["awaitPromise"] = true
 	}

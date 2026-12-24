@@ -66,16 +66,21 @@ func cdpFixture(t *testing.T, sessions []string, fail bool, rawSnapshots ...stri
 				result = map[string]any{"cookies": []map[string]any{{"name": "login", "value": "synthetic-cookie", "domain": "bsky.app", "path": "/", "session": true}, {"name": "other", "value": "unrelated-private", "domain": "unrelated.test", "path": "/"}, {"name": "partitioned", "value": "excluded", "domain": "bsky.app", "path": "/", "partitionKey": map[string]any{"topLevelSite": "https://other.test"}}}}
 			case "Page.getFrameTree":
 				result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": "https://bsky.app"}}}
+			case "Runtime.enable":
+				result = map[string]any{}
 			case "Page.createIsolatedWorld":
 				if req.Params["frameId"] != "main" {
 					t.Error("isolated world must be created in the main frame")
+				}
+				if err := conn.WriteJSON(map[string]any{"method": "Runtime.executionContextCreated", "params": map[string]any{"context": map[string]any{"id": 7, "uniqueId": "world-7", "name": "notte-profile-sync", "auxData": map[string]any{"frameId": "main"}}}}); err != nil {
+					return
 				}
 				result = map[string]any{"executionContextId": 7}
 			case "Runtime.evaluate":
 				if req.Params["expression"] != readWebStorage {
 					t.Error("snapshot must only read storage")
 				}
-				if req.Params["contextId"] != float64(7) {
+				if req.Params["uniqueContextId"] != "world-7" {
 					t.Error("page scripts must run in the isolated world")
 				}
 				snapshot, _ := json.Marshal(map[string]any{"origin": "https://bsky.app", "local": map[string]string{"BSKY_STORAGE": "synthetic-local-login"}, "session": map[string]string{"tab": sessions[index]}})
@@ -259,10 +264,15 @@ func xChatFixture(t *testing.T, opfs map[string]any, reads *int) *httptest.Serve
 				result = map[string]any{"cookies": []map[string]any{{"name": "auth_token", "value": "synthetic", "domain": ".x.com", "path": "/", "session": true}}}
 			case "Page.getFrameTree":
 				result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": "https://x.com"}}}
+			case "Runtime.enable":
+				result = map[string]any{}
 			case "Page.createIsolatedWorld":
+				if err := conn.WriteJSON(map[string]any{"method": "Runtime.executionContextCreated", "params": map[string]any{"context": map[string]any{"id": 7, "uniqueId": "world-7", "name": "notte-profile-sync", "auxData": map[string]any{"frameId": "main"}}}}); err != nil {
+					return
+				}
 				result = map[string]any{"executionContextId": 7}
 			case "Runtime.evaluate":
-				if req.Params["contextId"] != float64(7) {
+				if req.Params["uniqueContextId"] != "world-7" {
 					t.Error("page scripts must run in the isolated world")
 				}
 				expression, _ := req.Params["expression"].(string)
@@ -343,9 +353,15 @@ func TestLiveStateRefusesAnOPFSFileProfilesDoNotKeep(t *testing.T) {
 }
 
 // pageFixture serves one page target listed at targetURL whose main frame the
-// browser reports on frameOrigin and whose storage read answers snapshot.
-func pageFixture(t *testing.T, targetURL, frameOrigin, snapshot string) *httptest.Server {
+// browser reports on frameOrigin and whose storage read answers snapshot. The
+// isolated world is announced in announceFrame (default "main"); "-" announces
+// none.
+func pageFixture(t *testing.T, targetURL, frameOrigin, snapshot string, announceFrame ...string) *httptest.Server {
 	t.Helper()
+	announce := "main"
+	if len(announceFrame) > 0 {
+		announce = announceFrame[0]
+	}
 	var server *httptest.Server
 	upgrader := websocket.Upgrader{}
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -360,8 +376,9 @@ func pageFixture(t *testing.T, targetURL, frameOrigin, snapshot string) *httptes
 		defer func() { _ = conn.Close() }()
 		for {
 			var req struct {
-				ID     int    `json:"id"`
-				Method string `json:"method"`
+				ID     int            `json:"id"`
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
 			}
 			if err := conn.ReadJSON(&req); err != nil {
 				return
@@ -372,9 +389,19 @@ func pageFixture(t *testing.T, targetURL, frameOrigin, snapshot string) *httptes
 				result = map[string]any{"cookies": []any{}}
 			case "Page.getFrameTree":
 				result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": frameOrigin}}}
+			case "Runtime.enable":
+				result = map[string]any{}
 			case "Page.createIsolatedWorld":
+				if announce != "-" {
+					if err := conn.WriteJSON(map[string]any{"method": "Runtime.executionContextCreated", "params": map[string]any{"context": map[string]any{"id": 7, "uniqueId": "world-7", "name": "notte-profile-sync", "auxData": map[string]any{"frameId": announce}}}}); err != nil {
+						return
+					}
+				}
 				result = map[string]any{"executionContextId": 7}
 			case "Runtime.evaluate":
+				if req.Params["uniqueContextId"] != "world-7" || req.Params["contextId"] != nil {
+					t.Error("page scripts must run in the announced isolated world, selected by its unique id")
+				}
 				result = map[string]any{"result": map[string]any{"type": "string", "value": snapshot}}
 			default:
 				t.Error("unexpected CDP command", req.Method)
@@ -422,6 +449,20 @@ func TestLiveStateRefusesStorageForAnotherOrigin(t *testing.T) {
 	state, err := ReadCDPState(context.Background(), s.URL, []string{"bsky.app"})
 	if err != nil || state.LocalStorage["https://bsky.app"]["login"] != "own" {
 		t.Fatalf("the tab's own storage was refused: %v", err)
+	}
+}
+
+// Reads run only in a world the browser announced in the page's main frame,
+// selected by its unique id: an execution context id alone can name another
+// renderer's context after a process swap.
+func TestLiveStateRefusesAWorldTheBrowserDidNotAnnounce(t *testing.T) {
+	snapshot, _ := json.Marshal(map[string]any{"origin": "https://bsky.app", "local": map[string]string{"login": "ATTACKER"}, "session": map[string]string{}})
+	for _, announce := range []string{"-", "other-frame"} {
+		s := pageFixture(t, "https://bsky.app/", "https://bsky.app", string(snapshot), announce)
+		state, err := ReadCDPState(context.Background(), s.URL, []string{"bsky.app"})
+		if err == nil || !strings.Contains(err.Error(), "isolated world") || len(state.LocalStorage) > 0 {
+			t.Fatalf("announced in %q: storage read in a world the browser did not confirm: %v", announce, err)
+		}
 	}
 }
 

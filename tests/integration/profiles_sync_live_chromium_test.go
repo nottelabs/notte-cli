@@ -15,7 +15,8 @@ import (
 // origin that replaces JavaScript built-ins to answer the storage read with
 // that site's origin and its own values. Each tab must be read as the browser
 // holds it and filed under its own origin, so the sync uploads both origins
-// instead of stopping on a conflict the forged answer made up.
+// instead of stopping on a conflict the forged answer made up, and the text
+// summary before the upload names both origins.
 func TestProfilesSyncLiveIgnoresStorageAPageForges(t *testing.T) {
 	port := testutil.ServeSites(t, map[string]string{
 		"app": `<script>localStorage.setItem("login", "synthetic-victim-login"); sessionStorage.setItem("tab", "synthetic-victim-tab");
@@ -52,5 +53,23 @@ document.title = "ready";</script>`,
 	}
 	if synced.ProfileID != profile.ID || synced.LocalOrigins != 2 || synced.SessionOrigins != 2 {
 		t.Fatalf("want both tabs' origins saved, got %+v", synced)
+	}
+
+	// The text summary names each origin the upload replaces, never a value.
+	app, evil := "http://app.localhost:"+port, "http://evil.localhost:"+port
+	text := runCLIText(t, "profiles", "sync", "--profile-id", profile.ID, "--cdp-url", endpoint, "--domain", "localhost")
+	if text.ExitCode != 0 {
+		t.Fatalf("text-mode sync failed with exit code %d\nstdout: %s\nstderr: %s", text.ExitCode, text.Stdout, text.Stderr)
+	}
+	if strings.Contains(text.Stdout+text.Stderr, "synthetic-") {
+		t.Fatal("browser values were printed during sync")
+	}
+	for _, origin := range []string{app, evil} {
+		if !strings.Contains(text.Stdout, "  "+origin+" ") || !strings.Contains(text.Stdout, "localStorage, sessionStorage") {
+			t.Fatalf("the summary does not name %s:\n%s", origin, text.Stdout)
+		}
+	}
+	if !strings.Contains(text.Stdout, "2 localStorage origins") {
+		t.Fatalf("unexpected text summary:\n%s", text.Stdout)
 	}
 }
