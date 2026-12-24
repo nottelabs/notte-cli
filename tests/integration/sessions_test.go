@@ -48,6 +48,58 @@ func TestSessionsLifecycle(t *testing.T) {
 	t.Log("Session lifecycle test completed successfully")
 }
 
+// Not every session can pause, so the API's own answer decides what is checked.
+func TestSessionsPauseResume(t *testing.T) {
+	type session struct {
+		SessionID string `json:"session_id"`
+		Status    string `json:"status"`
+		Pausable  bool   `json:"pausable"`
+		CdpURL    string `json:"cdp_url"`
+	}
+	read := func(args ...string) session {
+		t.Helper()
+		result := runCLI(t, args...)
+		requireSuccess(t, result)
+		var parsed session
+		if err := json.Unmarshal([]byte(result.Stdout), &parsed); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		return parsed
+	}
+
+	started := read("sessions", "start", "--max-duration-minutes", "5")
+	defer cleanupSession(t, started.SessionID)
+
+	if result := runCLI(t, "sessions", "resume", started.SessionID); result.ExitCode == 0 || !containsString(result.Stderr, "is not paused") {
+		t.Errorf("resuming a running session: exit %d, stderr %q", result.ExitCode, result.Stderr)
+	}
+
+	if !read("sessions", "status", started.SessionID).Pausable {
+		result := runCLI(t, "sessions", "pause", started.SessionID)
+		if result.ExitCode == 0 || !containsString(result.Stderr, "cannot be paused") {
+			t.Errorf("pausing a session that cannot: exit %d, stderr %q", result.ExitCode, result.Stderr)
+		}
+		return
+	}
+
+	requireSuccess(t, runCLI(t, "page", "goto", "https://example.com", "--session-id", started.SessionID))
+	if paused := read("sessions", "pause", started.SessionID); paused.Status != "paused" {
+		t.Errorf("status after pause: %q", paused.Status)
+	}
+	if status := read("sessions", "status", started.SessionID).Status; status != "paused" {
+		t.Errorf("sessions status while paused: %q", status)
+	}
+	resumed := read("sessions", "resume", started.SessionID)
+	if resumed.Status != "active" || resumed.CdpURL == "" || resumed.CdpURL == started.CdpURL {
+		t.Errorf("resumed: status %q, new cdp_url %t", resumed.Status, resumed.CdpURL != "" && resumed.CdpURL != started.CdpURL)
+	}
+	result := runCLI(t, "page", "eval-js", "location.href", "--session-id", started.SessionID)
+	requireSuccess(t, result)
+	if !containsString(result.Stdout, "https://example.com/") {
+		t.Errorf("the page should be where the pause left it: %q", result.Stdout)
+	}
+}
+
 func TestSessionsStartWithOptions(t *testing.T) {
 	// Start session with custom options
 	result := runCLI(t, "sessions", "start",

@@ -2070,6 +2070,78 @@ func TestSessionStopAndStatus_PositionalSessionID(t *testing.T) {
 	}
 }
 
+func TestSessionPauseAndResume(t *testing.T) {
+	server := setupSessionTest(t)
+	configDir := filepath.Join(setupSessionFileTest(t), config.ConfigDirName)
+	if err := os.MkdirAll(configDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := setCurrentSession(sessionIDTest); err != nil {
+		t.Fatal(err)
+	}
+	if err := setCurrentSessionExpiry(time.Now().Add(-time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	server.AddResponse("/sessions/"+sessionIDTest+"/pause", 200, strings.Replace(sessionJSON(), "ACTIVE", "paused", 1))
+	server.AddResponse("/sessions/"+sessionIDTest+"/resume", 200, `{"session_id":"`+sessionIDTest+`","status":"active",`+
+		`"created_at":"2020-01-01T00:00:00Z","last_accessed_at":"2020-01-01T00:00:00Z","idle_timeout_minutes":3,`+
+		`"cdp_url":"wss://example.test/new","viewer_url":"https://example.test/viewer"}`)
+
+	origFormat := outputFormat
+	t.Cleanup(func() { outputFormat = origFormat; rootCmd.SetArgs(nil) })
+	run := func(args ...string) string {
+		// Without an ID, both use the current session.
+		sessionID = ""
+		rootCmd.SetArgs(args)
+		stdout, _ := testutil.CaptureOutput(func() {
+			if err := rootCmd.ExecuteContext(context.Background()); err != nil {
+				t.Fatalf("notte %s: %v", strings.Join(args, " "), err)
+			}
+		})
+		return stdout
+	}
+
+	if out := run("sessions", "pause", "-o", "text"); !strings.Contains(out, "Paused session "+sessionIDTest) {
+		t.Errorf("pause output: %q", out)
+	}
+	if current, _ := storedCurrentSession(); current != sessionIDTest {
+		t.Errorf("a paused session stays the current one, got %q", current)
+	}
+	if _, err := getCurrentSessionExpiry(); !os.IsNotExist(err) {
+		t.Errorf("the expiry a pause moves should be cleared, got err %v", err)
+	}
+	if out := run("sessions", "resume", "-o", "json"); !strings.Contains(out, "wss://example.test/new") {
+		t.Errorf("resume -o json should show the new CDP URL: %q", out)
+	}
+	if viewer := getCurrentViewerURL(); viewer != "https://example.test/viewer" {
+		t.Errorf("viewer URL after resume: %q", viewer)
+	}
+	if out := run("sessions", "resume", "-o", "text"); !strings.Contains(out, "Resumed session "+sessionIDTest) {
+		t.Errorf("resume output: %q", out)
+	}
+	for action, want := range map[string]int{"pause": 1, "resume": 2} {
+		if requests := server.Requests("/sessions/" + sessionIDTest + "/" + action); len(requests) != want {
+			t.Errorf("%s requests: got %d, want %d", action, len(requests), want)
+		}
+	}
+}
+
+func TestSessionPauseRefused(t *testing.T) {
+	const reason = "Session cannot be paused: a large browser cannot pause."
+	for _, status := range []int{409, 503} {
+		server := setupSessionTest(t)
+		server.AddResponse("/sessions/"+sessionIDTest+"/pause", status, `{"detail":"`+reason+`","message":"`+reason+`"}`)
+		cmd := &cobra.Command{}
+		cmd.SetContext(context.Background())
+		if err := runSessionPause(cmd, nil); err == nil || !strings.Contains(err.Error(), reason) {
+			t.Errorf("%d: got %v, want the API's reason", status, err)
+		}
+		if n := len(server.Requests("/sessions/" + sessionIDTest + "/pause")); n != 1 {
+			t.Errorf("%d: a pause must be sent once, got %d", status, n)
+		}
+	}
+}
+
 // An empty argument is what `notte sessions stop "$ID"` passes when ID is
 // unset. It must not fall back to the current session and stop that one.
 func TestSessionStop_EmptyArgumentStopsNothing(t *testing.T) {
