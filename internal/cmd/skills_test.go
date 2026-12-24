@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"slices"
 	"strings"
 	"testing"
 
@@ -183,15 +182,65 @@ func TestSkillAddIgnoresProjectBins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	toolDir, _ := filepath.EvalSymlinks(filepath.Join(cache, "notte", "skills-tool", skillsToolVersion))
+	parent := filepath.Join(cache, "notte", "skills-tool", skillsToolVersion)
+	runs, _ := filepath.Glob(filepath.Join(parent, "run-*"))
+	if len(runs) != 0 {
+		t.Errorf("the per-run install directory was not removed: %v", runs)
+	}
+	resolvedParent, _ := filepath.EvalSymlinks(parent)
 	projectDir, _ := filepath.EvalSymlinks(project)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	want := []string{
-		"npm|" + toolDir + "|key=|ci --ignore-scripts --no-audit --no-fund --prefer-offline --loglevel=error",
-		"node|" + projectDir + "|key=|" + filepath.Join(cache, "notte", "skills-tool", skillsToolVersion, "node_modules", "skills", "bin", "cli.mjs") + " add " + skillSource + " -y",
+	if len(lines) != 2 {
+		t.Fatalf("programs run:\n%s\nwant npm, then node", strings.Join(lines, "\n"))
 	}
-	if !slices.Equal(lines, want) {
-		t.Errorf("programs run:\n%s\nwant:\n%s", strings.Join(lines, "\n"), strings.Join(want, "\n"))
+	// npm|<install dir>|key=|ci ...
+	npm := strings.Split(lines[0], "|")
+	runDir := npm[1]
+	if npm[0] != "npm" || filepath.Dir(runDir) != resolvedParent || !strings.HasPrefix(filepath.Base(runDir), "run-") ||
+		npm[2] != "key=" || npm[3] != "ci --ignore-scripts --no-audit --no-fund --prefer-offline --loglevel=error" {
+		t.Errorf("npm call = %q, want npm ci without NOTTE_API_KEY in a run-* directory of %s", lines[0], resolvedParent)
+	}
+	entry := filepath.Join(parent, filepath.Base(runDir), "node_modules", "skills", "bin", "cli.mjs")
+	if want := "node|" + projectDir + "|key=|" + entry + " add " + skillSource + " -y"; lines[1] != want {
+		t.Errorf("node call = %q, want %q", lines[1], want)
+	}
+}
+
+// TestSkillsToolInstallsPerRun checks that each run installs the tool into its
+// own directory, so a concurrent `npm ci` (which first deletes node_modules)
+// cannot remove a tool another command is about to run, and that removing one
+// run's installation leaves the other's in place.
+func TestSkillsToolInstallsPerRun(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts")
+	}
+	tmp := t.TempDir()
+	bin := filepath.Join(tmp, "bin")
+	log := filepath.Join(tmp, "calls.log")
+	writeScript(t, filepath.Join(bin, "npm"), log, `mkdir -p node_modules/skills/bin && : > node_modules/skills/bin/cli.mjs`)
+	writeScript(t, filepath.Join(bin, "node"), log, `[ "$1" = --version ] && { echo v`+skillsToolNode+`; exit 0; }`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmp, "home", ".cache"))
+
+	_, first, cleanFirst, err := installSkillsTool(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, second, cleanSecond, err := installSkillsTool(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanSecond()
+	if first[0] == second[0] {
+		t.Fatalf("two runs share the installation %s", first[0])
+	}
+	cleanFirst()
+	if _, err := os.Stat(first[0]); !os.IsNotExist(err) {
+		t.Errorf("cleanup left %s: %v", first[0], err)
+	}
+	if _, err := os.Stat(second[0]); err != nil {
+		t.Errorf("removing the first run's installation affected the second: %v", err)
 	}
 }
 

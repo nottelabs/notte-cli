@@ -118,7 +118,8 @@ func runSkillRemove(cmd *cobra.Command, args []string) error {
 }
 
 // skillsTool returns the program and leading arguments that run the pinned
-// skills tool. Tests replace it.
+// skills tool, and a function that removes the installation once the tool has
+// exited. Tests replace it.
 var skillsTool = installSkillsTool
 
 // runSkillsTool runs the pinned skills tool wired to the current stdio, in the
@@ -135,10 +136,11 @@ func runSkillsTool(cmd *cobra.Command, action string, args []string) error {
 		args = append(args, "-y")
 	}
 
-	program, lead, err := skillsTool(cmd.Context())
+	program, lead, cleanup, err := skillsTool(cmd.Context())
 	if err != nil {
 		return fmt.Errorf("%s failed: %w", action, err)
 	}
+	defer cleanup()
 
 	toolCmd := childproc.Command(cmd.Context(), program, append(lead, args...)...)
 	toolCmd.Stdout = os.Stdout
@@ -156,41 +158,51 @@ func runSkillsTool(cmd *cobra.Command, action string, args []string) error {
 	return nil
 }
 
-// installSkillsTool installs the pinned skills tool into the CLI's cache
-// directory with `npm ci` and returns node and the tool's entry point.
+// installSkillsTool installs the pinned skills tool with `npm ci` into a new
+// directory under the CLI's cache directory, and returns node, the tool's entry
+// point and a function that removes that directory.
 //
 // npm runs in that directory, so it reads no package.json, lockfile or .npmrc
 // of the user's project, and with --ignore-scripts it runs no package scripts.
-// `npm ci` checks every package against the integrity in the lockfile and
-// replaces whatever node_modules held before.
-func installSkillsTool(ctx context.Context) (string, []string, error) {
+// `npm ci` checks every package against the integrity in the lockfile. Each run
+// installs into its own directory, since `npm ci` first deletes node_modules:
+// sharing one would let a concurrent `skill add` delete the tool another one
+// is about to run. npm's package cache keeps the repeated install quick.
+func installSkillsTool(ctx context.Context) (string, []string, func(), error) {
 	node, err := exec.LookPath("node")
 	if err != nil {
-		return "", nil, fmt.Errorf("node not found on PATH; install Node.js %s or later: %w", skillsToolNode, err)
+		return "", nil, nil, fmt.Errorf("node not found on PATH; install Node.js %s or later: %w", skillsToolNode, err)
 	}
 	if err := checkNodeVersion(ctx, node); err != nil {
-		return "", nil, err
+		return "", nil, nil, err
 	}
 	npm, err := exec.LookPath("npm")
 	if err != nil {
-		return "", nil, fmt.Errorf("npm not found on PATH; install Node.js %s or later: %w", skillsToolNode, err)
+		return "", nil, nil, fmt.Errorf("npm not found on PATH; install Node.js %s or later: %w", skillsToolNode, err)
 	}
 
 	cache, err := os.UserCacheDir()
 	if err != nil {
-		return "", nil, fmt.Errorf("finding the cache directory for the skills tool: %w", err)
+		return "", nil, nil, fmt.Errorf("finding the cache directory for the skills tool: %w", err)
 	}
-	dir := filepath.Join(cache, "notte", "skills-tool", skillsToolVersion)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return "", nil, fmt.Errorf("creating %s: %w", dir, err)
+	parent := filepath.Join(cache, "notte", "skills-tool", skillsToolVersion)
+	if err := os.MkdirAll(parent, 0o700); err != nil {
+		return "", nil, nil, fmt.Errorf("creating %s: %w", parent, err)
 	}
+	dir, err := os.MkdirTemp(parent, "run-")
+	if err != nil {
+		return "", nil, nil, fmt.Errorf("creating a directory for the skills tool in %s: %w", parent, err)
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
 	for _, name := range []string{"package.json", "package-lock.json"} {
 		data, err := skillsToolFiles.ReadFile("skills_tool/" + name)
 		if err != nil {
-			return "", nil, err
+			cleanup()
+			return "", nil, nil, err
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), data, 0o600); err != nil {
-			return "", nil, fmt.Errorf("writing the skills tool's %s: %w", name, err)
+			cleanup()
+			return "", nil, nil, fmt.Errorf("writing the skills tool's %s: %w", name, err)
 		}
 	}
 
@@ -201,10 +213,11 @@ func installSkillsTool(ctx context.Context) (string, []string, error) {
 	install.Stdout = os.Stderr
 	install.Stderr = os.Stderr
 	if err := install.Run(); err != nil {
-		return "", nil, fmt.Errorf("installing the skills tool %s with npm ci in %s: %w", skillsToolVersion, dir, err)
+		cleanup()
+		return "", nil, nil, fmt.Errorf("installing the skills tool %s with npm ci in %s: %w", skillsToolVersion, dir, err)
 	}
 
-	return node, []string{filepath.Join(dir, "node_modules", "skills", "bin", "cli.mjs")}, nil
+	return node, []string{filepath.Join(dir, "node_modules", "skills", "bin", "cli.mjs")}, cleanup, nil
 }
 
 // checkNodeVersion fails unless node is at least skillsToolNode.
