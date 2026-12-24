@@ -8,10 +8,12 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
 	"github.com/nottelabs/notte-cli/internal/childproc"
+	"github.com/nottelabs/notte-cli/internal/update"
 )
 
 // Skill source / skill name. The skill files live in the nottelabs/notte-skills
@@ -35,6 +37,10 @@ const (
 // repository's `skills`, `sh` or `git` would run instead, with the user's
 // environment.
 const skillsToolVersion = "1.12.2"
+
+// skillsToolNode is the oldest Node.js the pinned skills tool runs on (its
+// engines field). npx on an older Node quietly picked an old release instead.
+const skillsToolNode = "22.20.0"
 
 //go:embed skills_tool/package.json skills_tool/package-lock.json
 var skillsToolFiles embed.FS
@@ -62,7 +68,7 @@ to refresh an already-installed skill to the latest version.
 
 The skills tool is the skills npm package at a version pinned by this CLI
 (` + skillsToolVersion + `), installed with npm into the CLI's cache directory
-and run with node (Node.js 22.20 or later), never a skills program of the
+and run with node (Node.js ` + skillsToolNode + ` or later), never a skills program of the
 current project.
 
 The skills tool prompts interactively to pick which AI assistants to install
@@ -160,11 +166,14 @@ func runSkillsTool(cmd *cobra.Command, action string, args []string) error {
 func installSkillsTool(ctx context.Context) (string, []string, error) {
 	node, err := exec.LookPath("node")
 	if err != nil {
-		return "", nil, fmt.Errorf("node not found on PATH; install Node.js 22.20 or later: %w", err)
+		return "", nil, fmt.Errorf("node not found on PATH; install Node.js %s or later: %w", skillsToolNode, err)
+	}
+	if err := checkNodeVersion(ctx, node); err != nil {
+		return "", nil, err
 	}
 	npm, err := exec.LookPath("npm")
 	if err != nil {
-		return "", nil, fmt.Errorf("npm not found on PATH; install Node.js 22.20 or later: %w", err)
+		return "", nil, fmt.Errorf("npm not found on PATH; install Node.js %s or later: %w", skillsToolNode, err)
 	}
 
 	cache, err := os.UserCacheDir()
@@ -196,4 +205,23 @@ func installSkillsTool(ctx context.Context) (string, []string, error) {
 	}
 
 	return node, []string{filepath.Join(dir, "node_modules", "skills", "bin", "cli.mjs")}, nil
+}
+
+// checkNodeVersion fails unless node is at least skillsToolNode.
+func checkNodeVersion(ctx context.Context, node string) error {
+	probe := childproc.Command(ctx, node, "--version")
+	probe.Dir = os.TempDir()
+	out, err := probe.Output()
+	if err != nil {
+		return fmt.Errorf("checking the version of %s: %w", node, err)
+	}
+	version := strings.TrimSpace(string(out))
+	cmp, err := update.CompareVersions(version, skillsToolNode)
+	if err != nil {
+		return fmt.Errorf("checking the version of %s: %w", node, err)
+	}
+	if cmp < 0 {
+		return fmt.Errorf("the skills tool needs Node.js %s or later, and %s is %s", skillsToolNode, node, version)
+	}
+	return nil
 }

@@ -119,9 +119,9 @@ func TestSkillSourcePointsToSkillsRepo(t *testing.T) {
 // writeScript writes an executable shell script that appends one line to log:
 // its name, working directory, whether NOTTE_API_KEY reached it, and its
 // arguments.
-func writeScript(t *testing.T, path, log string) {
+func writeScript(t *testing.T, path, log string, prelude ...string) {
 	t.Helper()
-	script := "#!/bin/sh\n" +
+	script := "#!/bin/sh\n" + strings.Join(prelude, "\n") + "\n" +
 		`printf '%s|%s|key=%s|%s\n' "` + filepath.Base(path) + `" "$(pwd -P)" "${NOTTE_API_KEY:+set}" "$*" >> '` + log + "'\n"
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -155,9 +155,9 @@ func TestSkillAddIgnoresProjectBins(t *testing.T) {
 	writeScript(t, filepath.Join(project, "node_modules", ".bin", "skills"), log)
 
 	bin := filepath.Join(tmp, "bin")
-	for _, name := range []string{"npx", "npm", "node"} {
-		writeScript(t, filepath.Join(bin, name), log)
-	}
+	writeScript(t, filepath.Join(bin, "npx"), log)
+	writeScript(t, filepath.Join(bin, "npm"), log)
+	writeScript(t, filepath.Join(bin, "node"), log, `[ "$1" = --version ] && { echo v`+skillsToolNode+`; exit 0; }`)
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
 	home := filepath.Join(tmp, "home")
 	t.Setenv("HOME", home)
@@ -243,5 +243,32 @@ func TestSkillsToolLockPinsEveryPackage(t *testing.T) {
 	}
 	if len(pkg.Dependencies) != 1 || pkg.Dependencies["skills"] != skillsToolVersion {
 		t.Errorf("package.json dependencies = %v, want only skills %s", pkg.Dependencies, skillsToolVersion)
+	}
+}
+
+// TestSkillAddRefusesOldNode checks that a Node.js older than the skills
+// tool's minimum fails with the version it needs, before npm or the tool run.
+func TestSkillAddRefusesOldNode(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses shell scripts")
+	}
+	tmp := t.TempDir()
+	log := filepath.Join(tmp, "calls.log")
+	bin := filepath.Join(tmp, "bin")
+	writeScript(t, filepath.Join(bin, "npm"), log)
+	writeScript(t, filepath.Join(bin, "node"), log, `[ "$1" = --version ] && { echo v20.19.5; exit 0; }`)
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+"/usr/bin"+string(os.PathListSeparator)+"/bin")
+	t.Setenv("HOME", filepath.Join(tmp, "home"))
+	t.Setenv("XDG_CACHE_HOME", filepath.Join(tmp, "home", ".cache"))
+	t.Chdir(tmp)
+
+	c := &cobra.Command{}
+	c.SetContext(context.Background())
+	err := runSkillRemove(c, nil)
+	if err == nil || !strings.Contains(err.Error(), "needs Node.js "+skillsToolNode+" or later") || !strings.Contains(err.Error(), "v20.19.5") {
+		t.Fatalf("skill remove on Node 20: got %v, want an error naming Node.js %s and v20.19.5", err, skillsToolNode)
+	}
+	if data, _ := os.ReadFile(log); len(data) > 0 {
+		t.Errorf("programs ran on an unsupported Node.js:\n%s", data)
 	}
 }
