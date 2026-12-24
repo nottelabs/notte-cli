@@ -365,6 +365,69 @@ func TestParseAPIError_ErrorAsString(t *testing.T) {
 	}
 }
 
+// TestParseAPIError_DetailOverErrorLabel: a short "error" label next to a
+// "detail" sentence (the API's answer for a closed session) shows the sentence,
+// which says what happened and what to do.
+func TestParseAPIError_DetailOverErrorLabel(t *testing.T) {
+	body := []byte(`{"error": "Session closed", "detail": "Session 'sess-123' is closed. Please start a new session.", "close_reason": "manual"}`)
+	resp := &http.Response{StatusCode: http.StatusGone}
+
+	err := ParseAPIError(resp, body)
+
+	apiErr, ok := err.(*APIError)
+	if !ok {
+		t.Fatalf("expected *APIError, got %T", err)
+	}
+	want := "Session 'sess-123' is closed. Please start a new session."
+	if apiErr.Message != want {
+		t.Errorf("Message = %q, want %q", apiErr.Message, want)
+	}
+	if apiErr.Code != "Gone" {
+		t.Errorf("Code = %q, want Gone", apiErr.Code)
+	}
+	if got := apiErr.Error(); got != "API error (410): Gone - "+want {
+		t.Errorf("Error() = %q", got)
+	}
+}
+
+// TestParseAPIError_ErrorLabelAlone: an "error" string is still the message
+// when the body has nothing else to say.
+func TestParseAPIError_ErrorLabelAlone(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"no detail", `{"error": "Something is unavailable"}`},
+		{"empty detail", `{"error": "Something is unavailable", "detail": ""}`},
+		{"object detail", `{"error": "Something is unavailable", "detail": {"code": 7}}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := ParseAPIError(&http.Response{StatusCode: http.StatusServiceUnavailable}, []byte(tt.body))
+			apiErr, ok := err.(*APIError)
+			if !ok {
+				t.Fatalf("expected *APIError, got %T", err)
+			}
+			if apiErr.Message != "Something is unavailable" {
+				t.Errorf("Message = %q, want 'Something is unavailable'", apiErr.Message)
+			}
+		})
+	}
+}
+
+// TestParseAPIError_ObjectDetailWithoutLabel keeps the raw detail when it is
+// the only thing the body says.
+func TestParseAPIError_ObjectDetailWithoutLabel(t *testing.T) {
+	err := ParseAPIError(&http.Response{StatusCode: http.StatusBadRequest}, []byte(`{"detail": {"code": 7}}`))
+	apiErr, ok := err.(*APIError)
+	if !ok {
+		t.Fatalf("expected *APIError, got %T", err)
+	}
+	if apiErr.Message != `{"code": 7}` {
+		t.Errorf("Message = %q, want the raw detail", apiErr.Message)
+	}
+}
+
 func TestSanitizeMessage(t *testing.T) {
 	tests := []struct {
 		input string

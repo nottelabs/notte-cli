@@ -118,6 +118,10 @@ func ParseAPIError(resp *http.Response, body []byte) error {
 // extractErrorMessage extracts the error message from various API response formats
 func extractErrorMessage(apiResp *apiErrorResponse) string {
 	var message string
+	// A string "error" is often a short label ("Session closed") next to a
+	// sentence in "detail" that says what happened and what to do: it is used
+	// only when the body has no other message.
+	var label string
 
 	// Try parsing the error field (can be string or object)
 	if len(apiResp.Error) > 0 {
@@ -129,7 +133,7 @@ func extractErrorMessage(apiResp *apiErrorResponse) string {
 			// Try as string
 			var errStr string
 			if err := json.Unmarshal(apiResp.Error, &errStr); err == nil {
-				message = errStr
+				label = errStr
 			}
 		}
 	}
@@ -141,6 +145,14 @@ func extractErrorMessage(apiResp *apiErrorResponse) string {
 
 	// Fall back to detail field
 	if message == "" {
+		message, _ = parseDetailText(apiResp.Detail)
+	}
+
+	if message == "" {
+		message = label
+	}
+
+	if message == "" {
 		message = parseDetailMessage(apiResp.Detail)
 	}
 
@@ -150,14 +162,26 @@ func extractErrorMessage(apiResp *apiErrorResponse) string {
 // parseDetailMessage extracts a message from FastAPI's detail field
 // which can be either a string or an array of validation errors
 func parseDetailMessage(detail json.RawMessage) string {
+	if text, ok := parseDetailText(detail); ok {
+		return text
+	}
+
+	// Fallback: return the raw detail as string
+	return string(detail)
+}
+
+// parseDetailText is the text of a detail field that is a string or an array
+// of validation errors ("" when there is none); ok is false for any other
+// shape, such as an object.
+func parseDetailText(detail json.RawMessage) (text string, ok bool) {
 	if len(detail) == 0 {
-		return ""
+		return "", true
 	}
 
 	// Try parsing as a simple string first
 	var detailStr string
 	if err := json.Unmarshal(detail, &detailStr); err == nil {
-		return detailStr
+		return detailStr, true
 	}
 
 	// Try parsing as an array of validation errors
@@ -170,11 +194,10 @@ func parseDetailMessage(detail json.RawMessage) string {
 				messages = append(messages, ve.Msg)
 			}
 		}
-		return strings.Join(messages, "; ")
+		return strings.Join(messages, "; "), true
 	}
 
-	// Fallback: return the raw detail as string
-	return string(detail)
+	return "", false
 }
 
 // The API names the class of a 429 in the X-Error-Class header.
