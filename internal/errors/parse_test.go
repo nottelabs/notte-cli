@@ -554,3 +554,15 @@ func TestParseAPIError_401WithoutClassIsStillAnAuthError(t *testing.T) {
 		t.Fatal("a rejected key must stay an *AuthError")
 	}
 }
+
+func TestParseAPIError_429PausedSessionsIsAPlanLimit(t *testing.T) {
+	resp := &http.Response{
+		StatusCode: 429,
+		Header:     http.Header{"X-Error-Class": []string{"PausedSessionsLimitError"}},
+	}
+	message := "This workspace has reached its plan's limit of 10 paused sessions: resume or stop one before pausing another."
+	err := ParseAPIError(resp, []byte(`{"message":"`+message+`"}`))
+	if _, ok := err.(*PlanLimitError); !ok || err.Error() != message {
+		t.Errorf("got %T %v, want a PlanLimitError with the API's message", err, err)
+	}
+}

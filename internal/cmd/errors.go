@@ -16,6 +16,9 @@ const (
 	errorClassAccessTokenExpired    = "NotteApiAccessTokenExpiredError"
 	errorClassAccessTokenInvalid    = "NotteApiAccessTokenInvalidError"
 	errorClassAccessTokenNotAllowed = "NotteApiAccessTokenNotAllowedError"
+
+	// A pause that failed with the session already marked paused.
+	errorClassPauseUnconfirmed = "SessionPauseUnconfirmedError"
 )
 
 // HandleAPIResponse checks if the response is successful and returns an appropriate error.

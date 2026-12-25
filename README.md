@@ -135,6 +135,8 @@ notte sessions start [flags]          # Start a new session
 notte sessions status                 # Get current session status
 notte sessions status --auth          # Get managed authentication readiness and operation details
 notte sessions stop                   # Stop current session
+notte sessions pause                  # Pause current session, keeping its tabs, page state and logins (not every session can pause)
+notte sessions resume                 # Resume the paused session where it was
 notte sessions cookies                # Get all cookies from current session
 notte sessions cookies-set --file cookies.json  # Set cookies in current session
 notte sessions save-profile --name github  # Save current session's state into a new profile (or --profile-id <id>)

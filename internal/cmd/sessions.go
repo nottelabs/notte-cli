@@ -211,6 +211,21 @@ func forgetSession(id string) {
 	})
 }
 
+// notePausedSession updates what is stored about id wherever it is the current
+// session. Time paused moves the end of its lifetime, so the stored expiry is
+// wrong; a resume also answers a new viewer link.
+func notePausedSession(id, viewerURL string) {
+	_ = eachStateDir(func(dir string, _ bool) error {
+		if current, ok := readStateFile(dir, config.CurrentSessionFile); !ok || current != id {
+			return nil
+		}
+		if viewerURL != "" {
+			_ = writeStateFile(dir, config.CurrentViewerURLFile, viewerURL)
+		}
+		return removeStateFile(dir, config.CurrentSessionExpiryFile)
+	})
+}
+
 // setCurrentViewerURL saves the current session's viewer URL
 func setCurrentViewerURL(url string) error {
 	return eachStateDir(func(dir string, _ bool) error {
@@ -324,6 +339,29 @@ var sessionsStopCmd = &cobra.Command{
 	Short: "Stop the session",
 	Args:  cobra.MaximumNArgs(1),
 	RunE:  runSessionStop,
+}
+
+var sessionsPauseCmd = &cobra.Command{
+	Use:   "pause [session-id]",
+	Short: "Pause the session until you resume it",
+	Long: `Pause the session: its browser stops where it is, and "notte sessions resume"
+continues from there with the same session ID. Tabs, page state, cookies and
+logins are kept. Paused time is not billed and does not count toward the
+session's timeouts, but a session lives at most 24 hours from its start, paused
+time included. Page commands do not work until you resume it.
+
+Not every session can pause: "notte sessions status -o json" shows "pausable".`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: runSessionPause,
+}
+
+var sessionsResumeCmd = &cobra.Command{
+	Use:   "resume [session-id]",
+	Short: "Resume a paused session",
+	Long: `Resume a paused session where it was, with the same session ID. Its CDP URL
+changes: read the new cdp_url from -o json before you connect again.`,
+	Args: cobra.MaximumNArgs(1),
+	RunE: runSessionResume,
 }
 
 var sessionsObserveCmd = &cobra.Command{
@@ -476,6 +514,8 @@ func init() {
 	sessionsCmd.AddCommand(sessionsStartCmd)
 	sessionsCmd.AddCommand(sessionsStatusCmd)
 	sessionsCmd.AddCommand(sessionsStopCmd)
+	sessionsCmd.AddCommand(sessionsPauseCmd)
+	sessionsCmd.AddCommand(sessionsResumeCmd)
 	sessionsCmd.AddCommand(sessionsObserveCmd)
 	sessionsCmd.AddCommand(sessionsExecuteCmd)
 	sessionsCmd.AddCommand(sessionsScrapeCmd)
@@ -518,6 +558,10 @@ func init() {
 	// Stop command flags
 	sessionsStopCmd.Flags().StringVar(&sessionID, "session-id", "", "Session ID (uses current session if not specified)")
 	sessionsStopCmd.Flags().BoolVarP(&sessionStopAll, "all", "a", false, "Stop every active session")
+
+	// Pause and resume command flags
+	sessionsPauseCmd.Flags().StringVar(&sessionID, "session-id", "", "Session ID (uses current session if not specified)")
+	sessionsResumeCmd.Flags().StringVar(&sessionID, "session-id", "", "Session ID (uses current session if not specified)")
 
 	// Observe command flags
 	sessionsObserveCmd.Flags().StringVar(&sessionID, "session-id", "", "Session ID (uses current session if not specified)")
@@ -1180,6 +1224,75 @@ func runSessionStop(cmd *cobra.Command, args []string) error {
 		"id":     sessionID,
 		"status": "stopped",
 	}, "notte sessions status --session-id "+sessionID)
+}
+
+func runSessionPause(cmd *cobra.Command, args []string) error {
+	if err := sessionIDFromArgs(cmd, args); err != nil {
+		return err
+	}
+	if err := RequireSessionID(); err != nil {
+		return err
+	}
+	client, err := GetClient()
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := GetContextWithTimeout(cmd.Context())
+	defer cancel()
+
+	resp, err := client.Client().SessionPauseWithResponse(ctx, sessionID, &api.SessionPauseParams{})
+	if err != nil {
+		return fmt.Errorf("API request failed: %w", err)
+	}
+	if err := HandleAPIResponse(resp.HTTPResponse, resp.Body); err != nil {
+		if resp.HTTPResponse.Header.Get(errorClassHeader) == errorClassPauseUnconfirmed {
+			notePausedSession(sessionID, "") // the API marked it paused
+		}
+		return err
+	}
+
+	// It stays the current session, so "sessions resume" needs no ID.
+	notePausedSession(sessionID, "")
+
+	return printDone("Paused session "+sessionID, map[string]any{
+		"id":     sessionID,
+		"status": "paused",
+	}, "notte sessions resume --session-id "+sessionID)
+}
+
+func runSessionResume(cmd *cobra.Command, args []string) error {
+	if err := sessionIDFromArgs(cmd, args); err != nil {
+		return err
+	}
+	if err := RequireSessionID(); err != nil {
+		return err
+	}
+	client, err := GetClient()
+	if err != nil {
+		return err
+	}
+
+	ctx, cancel := GetContextWithTimeout(cmd.Context())
+	defer cancel()
+
+	resp, err := client.Client().SessionResumeWithResponse(ctx, sessionID, &api.SessionResumeParams{})
+	if err != nil {
+		return fmt.Errorf("API request failed: %w", err)
+	}
+	if err := HandleAPIResponse(resp.HTTPResponse, resp.Body); err != nil {
+		return err
+	}
+
+	if resp.JSON200 != nil {
+		notePausedSession(sessionID, deref(resp.JSON200.ViewerUrl))
+	}
+
+	// JSON output is the whole session, as for a start: its CDP URL is new.
+	if IsJSONOutput() {
+		return render(resp.JSON200)
+	}
+	return printDone("Resumed session "+sessionID, nil, "notte page observe --session-id "+sessionID)
 }
 
 func runSessionObserve(cmd *cobra.Command, args []string) error {

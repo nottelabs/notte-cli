@@ -204,6 +204,7 @@ func parseDetailText(detail json.RawMessage) (text string, ok bool) {
 const (
 	errorClassHeader            = "X-Error-Class"
 	errorClassMaxActiveResource = "NotteApiMaxActiveResourcesError"
+	errorClassPausedSessions    = "PausedSessionsLimitError"
 	errorClassWorkspaceCapacity = "WorkspaceCapacityError"
 	errorClassAdvancedStealth   = "AdvancedStealthNotEnabledError"
 	errorClassPlanLimitExceeded = "NotteApiPlanLimitExceededError"
@@ -226,7 +227,7 @@ func parseTooManyRequests(resp *http.Response, body []byte) error {
 	}
 
 	switch resp.Header.Get(errorClassHeader) {
-	case errorClassMaxActiveResource:
+	case errorClassMaxActiveResource, errorClassPausedSessions:
 		return &PlanLimitError{Message: message, StatusCode: resp.StatusCode}
 	case errorClassWorkspaceCapacity:
 		return &RateLimitError{RetryAfter: retryAfter, Message: message, Capacity: true}
