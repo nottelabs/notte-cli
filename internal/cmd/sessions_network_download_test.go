@@ -59,16 +59,16 @@ func runNetworkDownloadOutput(t *testing.T, logs *api.NetworkLogsResponse, dir s
 // file already in the folder.
 func TestNetworkDownloadNeverReplacesExistingFile(t *testing.T) {
 	dir := t.TempDir()
-	existing := filepath.Join(dir, ".env")
+	existing := filepath.Join(dir, "batch-0.har")
 	if err := os.WriteFile(existing, []byte("keep"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := runNetworkDownload(t, networkLogsServer(t, "sessions/abc/.env"), dir, false)
+	err := runNetworkDownload(t, networkLogsServer(t, "sessions/abc/batch-0.har"), dir, false)
 	if err == nil || !strings.Contains(err.Error(), "already exists") {
 		t.Fatalf("downloadNetworkLogs error = %v, want an already exists error", err)
 	}
 	if got := readFile(t, existing); got != "keep" {
-		t.Fatalf(".env = %q, want it unchanged", got)
+		t.Fatalf("batch-0.har = %q, want it unchanged", got)
 	}
 }
 

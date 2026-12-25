@@ -1574,12 +1574,13 @@ var httpClient = &http.Client{Timeout: 60 * time.Second}
 
 // downloadNetworkBatch saves one network log batch in dir. Its file name comes
 // from the batch key, which the server chose: only the key's last element is
-// used, and the file never replaces an existing one or follows a symlink
-// unless force is set (saveDownload).
+// used, a name checkDownloadName refuses is not saved, and the file never
+// replaces an existing one or follows a symlink unless force is set
+// (saveDownload).
 func downloadNetworkBatch(url, dir, key string, force bool) error {
-	name, ok := safeDownloadName(key)
-	if !ok {
-		return fmt.Errorf("refusing to save the batch under the name %q", key)
+	name, reason := checkDownloadName(key)
+	if reason != "" {
+		return fmt.Errorf("refusing to save the batch under the name %+q: %s", key, reason)
 	}
 	destPath := filepath.Join(dir, name)
 	if !force {
