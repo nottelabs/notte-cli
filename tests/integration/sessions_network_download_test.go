@@ -4,6 +4,7 @@ package integration
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -104,14 +105,19 @@ func TestSessionsNetworkDownloadDoesNotFollowSymlink(t *testing.T) {
 }
 
 // `sessions network --path <folder>` refuses a batch key whose last element a
-// shell, build tool or project loader would act on, and saves none of them;
+// shell, build tool or project loader would act on, including a fullwidth
+// form that folds to such a name, and saves none of them;
 // an ordinary key in the same response is still saved. The real API names its
 // batches itself (batch_0001.json), so CI cannot make it send such a key: the
 // real command runs against a local server that stands in for the API and for
 // the storage the download URLs point to.
 func TestSessionsNetworkDownloadRefusesNamesToolsActOn(t *testing.T) {
 	const sessionID = "sess_network_names"
-	refused := []string{".envrc", "Makefile", "conftest.py", ".ZshRc"}
+	refused := []string{
+		".envrc", "Makefile", "conftest.py", ".ZshRc", "binding.gyp", "json.so",
+		// Fullwidth forms that fold to a trailing dot or an asterisk.
+		"Makefile\uff0e", "a\uff0ab.txt",
+	}
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -145,7 +151,7 @@ func TestSessionsNetworkDownloadRefusesNamesToolsActOn(t *testing.T) {
 	}, "sessions", "network", "--session-id", sessionID, "--path", dir)
 	requireSuccess(t, result)
 	output := result.Stdout + result.Stderr
-	if !containsString(output, "4 download(s) failed") {
+	if !containsString(output, fmt.Sprintf("%d download(s) failed", len(refused))) {
 		t.Fatalf("refused batches were not reported: %s", output)
 	}
 
