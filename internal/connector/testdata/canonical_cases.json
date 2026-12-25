@@ -1,0 +1,60 @@
+[
+  {
+    "name": "controls",
+    "payload": {
+      "s": "\u0000\u0001\u0002\u0003\u0004\u0005\u0006\u0007\b\t\n\u000b\f\r\u000e\u000f\u0010\u0011\u0012\u0013\u0014\u0015\u0016\u0017\u0018\u0019\u001a\u001b\u001c\u001d\u001e\u001f\u007f"
+    },
+    "canonical": "{\"s\":\"\\u0000\\u0001\\u0002\\u0003\\u0004\\u0005\\u0006\\u0007\\b\\t\\n\\u000b\\f\\r\\u000e\\u000f\\u0010\\u0011\\u0012\\u0013\\u0014\\u0015\\u0016\\u0017\\u0018\\u0019\\u001a\\u001b\\u001c\\u001d\\u001e\\u001f\u007f\"}",
+    "sha256": "070d3e98fce828334131e02ff1d92f3e47fb08fe95ee0ba0f383c81a8d026a0e"
+  },
+  {
+    "name": "separators_and_html",
+    "payload": {
+      "s": "a\u2028b\u2029c <script>&amp;</script> 'q' \"dq\" \\ /"
+    },
+    "canonical": "{\"s\":\"a\u2028b\u2029c <script>&amp;</script> 'q' \\\"dq\\\" \\\\ /\"}",
+    "sha256": "69cd8219af2e3d7027dd326b5f8e1da603173bcddf42741d9af05644804c1fd9"
+  },
+  {
+    "name": "astral_and_accents",
+    "payload": {
+      "s": "caf\u00e9 \u00fc \u65e5\u672c\u8a9e \ud83d\ude42 \ud835\udd18\ud835\udd2b\ud835\udd26\ud835\udd20\ud835\udd2c\ud835\udd21\ud835\udd22",
+      "\u00e9": 1,
+      "e": 2,
+      "z": 3,
+      "Z": 4,
+      "\ud83d\ude42": 5
+    },
+    "canonical": "{\"Z\":4,\"e\":2,\"s\":\"caf\u00e9 \u00fc \u65e5\u672c\u8a9e \ud83d\ude42 \ud835\udd18\ud835\udd2b\ud835\udd26\ud835\udd20\ud835\udd2c\ud835\udd21\ud835\udd22\",\"z\":3,\"\u00e9\":1,\"\ud83d\ude42\":5}",
+    "sha256": "5d474799da22474206213a6c5ab4d99d8bf23a549310a0692dda49ae77c8785f"
+  },
+  {
+    "name": "bundle_shape",
+    "payload": {
+      "schema_version": 1,
+      "revision": 7,
+      "template": {
+        "slug": "opentable-restaurants",
+        "name": "OpenTable for Restaurants",
+        "login_url": null,
+        "allowed_domains": [
+          "opentable.com",
+          "www.opentable.com"
+        ],
+        "supports_totp": false,
+        "requires_headful": true,
+        "method": "Email & password"
+      },
+      "login_function": {
+        "name": "L",
+        "description": "",
+        "source": "def run(session_id: str):\n\treturn 1\r\n",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      },
+      "empty_list": [],
+      "empty_object": {}
+    },
+    "canonical": "{\"empty_list\":[],\"empty_object\":{},\"login_function\":{\"description\":\"\",\"name\":\"L\",\"sha256\":\"0000000000000000000000000000000000000000000000000000000000000000\",\"source\":\"def run(session_id: str):\\n\\treturn 1\\r\\n\"},\"revision\":7,\"schema_version\":1,\"template\":{\"allowed_domains\":[\"opentable.com\",\"www.opentable.com\"],\"login_url\":null,\"method\":\"Email & password\",\"name\":\"OpenTable for Restaurants\",\"requires_headful\":true,\"slug\":\"opentable-restaurants\",\"supports_totp\":false}}",
+    "sha256": "5017801f61d9b11d357fda15b2d36afe0eccb3fdc6e12862250e7b2dffbd6f49"
+  }
+]

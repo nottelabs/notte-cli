@@ -38,6 +38,12 @@ jobs:
       - name: Build
         run: go build -v ./...
 
+      # go.work points the CLI at the bundle/ beside it, but
+      # `go install github.com/nottelabs/notte-cli/cmd/notte@<version>` ignores
+      # go.work and uses the bundle version go.mod requires. Build that way too.
+      - name: Build as go install does
+        run: GOWORK=off go build -o /dev/null ./cmd/notte
+
       # The playground runs the CLI in the browser; a dependency that does not
       # compile there has to stay behind a build tag (see playground/README.md).
       - name: Build for the browser
@@ -83,6 +89,10 @@ jobs:
     # with. Same `edited` guard as the other jobs.
     if: github.event.action != 'edited' || github.event.changes.base != null
     runs-on: ubuntu-latest
+    # The root go.work joins bundle/ to the CLI for local development. Off here,
+    # so the module is built and tested on its own, as importers see it.
+    env:
+      GOWORK: "off"
     defaults:
       run:
         working-directory: bundle
