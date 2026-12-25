@@ -187,3 +187,38 @@ func TestFilesDownloadRefusesNamesToolsActOn(t *testing.T) {
 		})
 	}
 }
+
+// Without --path, `files download` keeps a name the API sends when it ends in
+// a kept extension (.pdf, .bin, .dat) or is already quarantined
+// (nuget.config.download): the file is saved under that name with its bytes.
+func TestFilesDownloadKeepsInertNames(t *testing.T) {
+	bin := buildCLI(t)
+	sessionID := startStorageSession(t)
+
+	for _, name := range []string{"report.pdf", "file.bin", "dump.dat", "nuget.config.download"} {
+		t.Run(name, func(t *testing.T) {
+			upload := filepath.Join(t.TempDir(), name)
+			content := []byte("kept under its own name: " + name + "\n")
+			if err := os.WriteFile(upload, content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			result := runCLI(t, "files", "upload", upload, "--session-id", sessionID)
+			requireSuccess(t, result)
+			var uploaded struct {
+				File struct {
+					ID string `json:"id"`
+				} `json:"file"`
+			}
+			if err := json.Unmarshal([]byte(result.Stdout), &uploaded); err != nil || uploaded.File.ID == "" {
+				t.Fatalf("invalid upload response: %s (%v)", result.Stdout, err)
+			}
+
+			dir := t.TempDir()
+			result = runCLIIn(t, bin, dir, "files", "download", uploaded.File.ID, "--session-id", sessionID)
+			requireSuccess(t, result)
+			if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Equal(got, content) {
+				t.Fatalf("download content = %q (%v)", got, err)
+			}
+		})
+	}
+}
