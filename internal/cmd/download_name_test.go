@@ -78,7 +78,8 @@ var refusedDownloadNames = []string{
 
 var acceptedDownloadNames = []string{
 	"report.csv", "export_2026-12-24.json", "batch_0.json", "REPORT.PDF", "photo.JPEG",
-	"vite.config.ts.download", "export.jsonl", "trace.har",
+	"vite.config.ts.download", "export.jsonl", "trace.har", "file.bin", "dump.dat",
+	"nuget.config.download",
 	"rapport-\u00e9t\u00e9.pdf", "\u5831\u544a.xlsx", "page.html", "screenshot.png",
 	"Makefile.txt", "notes.md", "makefile-notes.pdf", "data.tar.gz",
 	"console.log", "nullable.txt", "con-fig.txt", "COM10.txt", "make file.txt",

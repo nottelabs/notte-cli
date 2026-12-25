@@ -33,7 +33,7 @@ var inertExtensions = map[string]bool{
 	".eml": true,
 	// Data and logs
 	".json": true, ".jsonl": true, ".ndjson": true, ".geojson": true, ".xml": true,
-	".parquet": true, ".har": true, ".log": true,
+	".parquet": true, ".har": true, ".log": true, ".bin": true, ".dat": true,
 	// Web pages, opened in a browser
 	".html": true, ".htm": true, ".mhtml": true, ".svg": true,
 	// Images
@@ -132,7 +132,9 @@ func refusedDownloadReason(name string) string {
 			"media and archive extensions are kept"
 	}
 	// x.config.json: Jest, Babel, Capacitor and others read <tool>.config.<ext>.
-	if parts := strings.Split(folded, "."); len(parts) >= 3 && parts[len(parts)-2] == "config" {
+	// A quarantined name such as nuget.config.download is read by none of them.
+	if parts := strings.Split(folded, "."); len(parts) >= 3 && parts[len(parts)-2] == "config" &&
+		parts[len(parts)-1] != "download" {
 		return "build tools and project loaders read a file of that name"
 	}
 	stem, _, _ := strings.Cut(folded, ".")
