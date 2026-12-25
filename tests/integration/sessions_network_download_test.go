@@ -117,6 +117,8 @@ func TestSessionsNetworkDownloadRefusesNamesToolsActOn(t *testing.T) {
 		".envrc", "Makefile", "conftest.py", ".ZshRc", "binding.gyp", "json.so",
 		// Fullwidth forms that fold to a trailing dot or an asterisk.
 		"Makefile\uff0e", "a\uff0ab.txt",
+		// A leading dash, which `tar cf out.tar *` reads as an option.
+		"--checkpoint=1",
 	}
 	var server *httptest.Server
 	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

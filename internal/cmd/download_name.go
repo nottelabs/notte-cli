@@ -116,6 +116,9 @@ func refusedDownloadReason(name string) string {
 	if strings.HasPrefix(name, ".") || strings.HasPrefix(folded, ".") {
 		return "it is a hidden file, which shells and tools read as configuration"
 	}
+	if strings.HasPrefix(name, "-") || strings.HasPrefix(folded, "-") {
+		return "it starts with a dash, which a command given * reads as an option"
+	}
 	if projectFileNames[folded] {
 		return "build tools and project loaders read a file of that name"
 	}
