@@ -26,6 +26,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"time"
+
+	"github.com/nottelabs/notte-cli/internal/childproc"
 )
 
 // Version is the aac release Notte's API pairs with.
@@ -174,9 +176,9 @@ func createStore(dir, path string, replace bool) error {
 // Fingerprint returns the listener's identity fingerprint, as hex. ErrNoIdentity
 // until `aac listen` has run once.
 func Fingerprint(ctx context.Context, binary string) (string, error) {
-	cmd := exec.CommandContext(ctx, binary, "connections", "list", "--client-type", "user")
+	cmd := childproc.Command(ctx, binary, "connections", "list", "--client-type", "user")
 	// Plain text: no ANSI colors around the fingerprint.
-	cmd.Env = append(os.Environ(), "NO_COLOR=1")
+	cmd.Env = append(cmd.Env, "NO_COLOR=1")
 	out, err := cmd.Output()
 	if err != nil {
 		return "", fmt.Errorf("aac connections list failed: %w", err)

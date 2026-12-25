@@ -3,11 +3,13 @@
 package browser
 
 import (
+	"context"
 	"crypto/pbkdf2"
 	"crypto/sha1"
 	"fmt"
-	"os/exec"
 	"strings"
+
+	"github.com/nottelabs/notte-cli/internal/childproc"
 )
 
 // keyset holds the AES keys for the cookie encryption schemes seen on this OS.
@@ -44,7 +46,7 @@ func (b Browser) safeStoragePassword() (string, error) {
 		{"find-generic-password", "-w", "-s", b.safeStorageLabel, "-a", account},
 		{"find-generic-password", "-w", "-s", b.safeStorageLabel},
 	} {
-		out, err := exec.Command("/usr/bin/security", args...).Output()
+		out, err := childproc.Command(context.Background(), "/usr/bin/security", args...).Output()
 		if err == nil {
 			return strings.TrimRight(string(out), "\r\n"), nil
 		}

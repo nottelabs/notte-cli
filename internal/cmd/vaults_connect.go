@@ -15,6 +15,7 @@ import (
 
 	"github.com/nottelabs/notte-cli/internal/aac"
 	"github.com/nottelabs/notte-cli/internal/api"
+	"github.com/nottelabs/notte-cli/internal/childproc"
 )
 
 // aacTokenEnv holds the token of a listener the user runs themselves (aac reads the same variable).
@@ -195,7 +196,7 @@ func startListener(binary, provider string, stops <-chan os.Signal, connect func
 		return err
 	}
 	defer restoreTerminal()
-	listener := exec.Command(binary, "listen", "--reusable-psk", "--provider", provider)
+	listener := childproc.Command(context.Background(), binary, "listen", "--reusable-psk", "--provider", provider)
 	listener.Stdin, listener.Stdout, listener.Stderr = os.Stdin, os.Stderr, os.Stderr
 	if err := listener.Start(); err != nil {
 		return fmt.Errorf("could not start aac listen: %w", err)
