@@ -1,0 +1,7 @@
+{
+  "name": "notte-skills-tool",
+  "private": true,
+  "dependencies": {
+    "skills": "1.12.2"
+  }
+}
