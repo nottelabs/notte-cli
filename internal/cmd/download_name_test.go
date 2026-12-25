@@ -55,10 +55,31 @@ var refusedDownloadNames = []string{
 	"--checkpoint=1", "--checkpoint-action=exec=sh x.sh", "-rf", "\uff0d-help.txt",
 	// Nothing usable left.
 	"", " ", ".", "..", "/", "../",
+	// Code and configuration that tools load from the folder by its name:
+	// config files (eslint, vite, next, tailwind, playwright, jest), Go and
+	// shell sources, Terraform, Compose overrides, Ansible, Homebrew and
+	// CocoaPods.
+	"eslint.config.mjs", "next.config.mjs", "vite.config.ts", "tailwind.config.cjs",
+	"playwright.config.js", "jest.config.json", "babel.config.json", "x_test.go", "main.go",
+	"run.sh", "setup.bash", "install.zsh", "prod.tfvars", "main_override.tf",
+	"x.auto.tfvars.json", "main.tf.json", "compose.override.yml",
+	"docker-compose.override.yaml", "ansible.cfg", "Brewfile", "Podfile", "Fastfile",
+	"Dangerfile", "Guardfile", "Snakefile", "Jenkinsfile", "configure", "BUILD", "WORKSPACE",
+	"index.ts", "x.mts", "x.rb", "x.pl", "x.php", "x.lua", "x.toml", "x.ini", "x.cfg",
+	"x.yaml", "x.xsh", "x.fish", "x.nu",
+	// Names with a document or data extension that tools still read on their own.
+	"PACKAGE.JSON", "composer.json", "deno.json", "nodemon.json", "vercel.json",
+	"requirements.txt", "pom.xml", "AGENTS.md", "CLAUDE.md", "GEMINI.md", "opencode.json",
+	"mcp.json", "dprint.json",
+	// An extension written with a fullwidth dot is no extension, and a name
+	// with no extension (such as a bare file ID) is not saved without --path.
+	"report\uff0epdf", "file-id",
 }
 
 var acceptedDownloadNames = []string{
-	"report.csv", "file-id", "export_2026-12-24.json", "batch_0.json",
+	"report.csv", "export_2026-12-24.json", "batch_0.json", "REPORT.PDF", "photo.JPEG",
+	"vite.config.ts.download", "export.jsonl", "trace.har", "file.bin", "dump.dat",
+	"nuget.config.download",
 	"rapport-\u00e9t\u00e9.pdf", "\u5831\u544a.xlsx", "page.html", "screenshot.png",
 	"Makefile.txt", "notes.md", "makefile-notes.pdf", "data.tar.gz",
 	"console.log", "nullable.txt", "con-fig.txt", "COM10.txt", "make file.txt",
@@ -98,7 +119,11 @@ func TestSafeDownloadNameKeepsOrdinaryNames(t *testing.T) {
 // refused and nothing is created, even when the name is still free and even
 // with --force (which only allows replacing an existing file).
 func TestRunFilesDownloadRefusesNamesToolsActOn(t *testing.T) {
-	for _, name := range []string{".zshrc", ".envrc", "Makefile", "MAKEFILE", "package.json", "git.exe", "Makefile."} {
+	for _, name := range []string{
+		".zshrc", ".envrc", "Makefile", "MAKEFILE", "package.json", "git.exe", "Makefile.",
+		"eslint.config.mjs", "vite.config.ts", "x_test.go", "Brewfile", "Podfile", "run.sh", "prod.tfvars",
+		"compose.override.yml", "ansible.cfg",
+	} {
 		for _, force := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/force=%v", name, force), func(t *testing.T) {
 				dir, err := runServerNamedDownload(t, fmt.Sprintf(`attachment; filename=%q`, name), force, nil)
@@ -141,7 +166,10 @@ func TestRunFilesDownloadExplicitPathMayUseAnyName(t *testing.T) {
 // is not saved in the folder.
 func TestDownloadNetworkBatchRefusesNamesToolsActOn(t *testing.T) {
 	dir := t.TempDir()
-	for _, key := range []string{"logs/sess/.envrc", "logs/sess/Makefile", "logs/sess/conftest.py"} {
+	for _, key := range []string{
+		"logs/sess/.envrc", "logs/sess/Makefile", "logs/sess/conftest.py",
+		"logs/sess/vite.config.ts", "logs/sess/x_test.go",
+	} {
 		err := downloadNetworkBatch("https://files.test/never-fetched", dir, key, false)
 		if err == nil || !strings.Contains(err.Error(), "refusing to save") {
 			t.Fatalf("key %q was not refused: %v", key, err)
@@ -197,5 +225,17 @@ func TestDownloadsUseSafeDownloadName(t *testing.T) {
 	}
 	if found == 0 {
 		t.Fatal("found no caller of saveDownload: the check above no longer runs")
+	}
+}
+
+// Without a Content-Disposition name the file ID would be the name. It has no
+// extension, so the user is asked to choose one with --path.
+func TestRunFilesDownloadWithoutServerNameAsksForPath(t *testing.T) {
+	dir, err := runServerNamedDownload(t, "", false, nil)
+	if err == nil || !strings.Contains(err.Error(), "--path") {
+		t.Fatalf("download without a name = %v, want a refusal naming --path", err)
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Fatalf("download left %v in the working directory", entries)
 	}
 }
