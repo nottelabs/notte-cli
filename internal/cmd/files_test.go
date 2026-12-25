@@ -536,13 +536,13 @@ func readFile(t *testing.T, path string) string {
 }
 
 func TestRunFilesDownloadServerNameRefusesExistingFile(t *testing.T) {
-	dir, err := runServerNamedDownload(t, `attachment; filename=".bashrc"`, false, func(dir string) {
-		_ = os.WriteFile(filepath.Join(dir, ".bashrc"), []byte("mine"), 0o644)
+	dir, err := runServerNamedDownload(t, `attachment; filename="report.csv"`, false, func(dir string) {
+		_ = os.WriteFile(filepath.Join(dir, "report.csv"), []byte("mine"), 0o644)
 	})
 	if err == nil || !strings.Contains(err.Error(), "already exists") || !strings.Contains(err.Error(), "--force") {
 		t.Fatalf("existing file was not protected: %v", err)
 	}
-	if got := readFile(t, filepath.Join(dir, ".bashrc")); got != "mine" {
+	if got := readFile(t, filepath.Join(dir, "report.csv")); got != "mine" {
 		t.Fatalf("existing file was overwritten: %q", got)
 	}
 }

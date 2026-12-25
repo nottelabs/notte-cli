@@ -56,9 +56,12 @@ var filesUploadCmd = &cobra.Command{
 var filesDownloadCmd = &cobra.Command{
 	Use:   "download <file-id>",
 	Short: "Download a session file by ID",
-	Long:  "Download a user upload or browser download by its immutable file ID.",
-	Args:  cobra.ExactArgs(1),
-	RunE:  runFilesDownload,
+	Long: "Download a user upload or browser download by its immutable file ID.\n\n" +
+		"Without --path the file is saved in the current directory under its own name. A name that a shell, " +
+		"build tool or project loader would act on (a hidden file such as .zshrc, Makefile, package.json, " +
+		"a Windows program or shortcut) is refused: choose one with --path.",
+	Args: cobra.ExactArgs(1),
+	RunE: runFilesDownload,
 }
 
 func init() {
@@ -403,25 +406,37 @@ func runFilesDownload(cmd *cobra.Command, args []string) error {
 }
 
 // downloadFileName turns a name the server sent (or the file ID) into a file
-// name in the current directory. Only its last element is kept; a name that
-// would resolve to the directory itself or its parent is refused.
+// name in the current directory. Only its last element is kept, and a name
+// safeDownloadName refuses is an error that asks for --path.
 func downloadFileName(name string) (string, error) {
-	base, ok := safeDownloadName(name)
-	if !ok {
-		return "", fmt.Errorf("refusing to save the download under the name %q; choose one with --path", name)
+	base, reason := checkDownloadName(name)
+	if reason != "" {
+		return "", fmt.Errorf("refusing to save the download under the name %+q: %s; choose one with --path", name, reason)
 	}
 	return base, nil
 }
 
 // safeDownloadName reduces a name the server chose to its last element. It
-// reports false when nothing usable is left: an empty name, or one that
-// would resolve to the directory itself or its parent.
+// reports false when that element must not be used: nothing usable is left,
+// or a shell, build tool, project loader or file manager would act on a file
+// of that name (refusedDownloadReason). Every save under a server-chosen name
+// goes through it.
 func safeDownloadName(name string) (string, bool) {
+	base, reason := checkDownloadName(name)
+	return base, reason == ""
+}
+
+// checkDownloadName returns the last element of name and, when it must not be
+// used, the reason.
+func checkDownloadName(name string) (string, string) {
 	base := filepath.Base(filepath.FromSlash(name))
-	if base == "." || base == ".." || base == string(filepath.Separator) || strings.TrimSpace(base) == "" {
-		return "", false
+	if base == string(filepath.Separator) {
+		return "", "nothing usable is left"
 	}
-	return base, true
+	if reason := refusedDownloadReason(base); reason != "" {
+		return "", reason
+	}
+	return base, ""
 }
 
 // refuseExistingDownload fails when anything, a symlink included, already

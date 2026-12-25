@@ -131,3 +131,55 @@ func TestFilesDownloadServerNameDoesNotFollowSymlink(t *testing.T) {
 		t.Fatalf("download content = %q (%v)", got, err)
 	}
 }
+
+// Without --path, `files download` refuses a name the API sends when a shell,
+// build tool or project loader would act on a file of that name, such as
+// Makefile, and creates nothing. The same file is saved under a name the user
+// chooses with --path.
+func TestFilesDownloadRefusesNamesToolsActOn(t *testing.T) {
+	bin := buildCLI(t)
+	sessionID := startStorageSession(t)
+
+	upload := filepath.Join(t.TempDir(), "Makefile")
+	content := []byte("all:\n\t@echo from the server\n")
+	if err := os.WriteFile(upload, content, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	result := runCLI(t, "files", "upload", upload, "--session-id", sessionID)
+	requireSuccess(t, result)
+	var uploaded struct {
+		File struct {
+			ID       string `json:"id"`
+			Filename string `json:"filename"`
+		} `json:"file"`
+	}
+	if err := json.Unmarshal([]byte(result.Stdout), &uploaded); err != nil || uploaded.File.ID == "" {
+		t.Fatalf("invalid upload response: %s (%v)", result.Stdout, err)
+	}
+	if uploaded.File.Filename != "Makefile" {
+		t.Fatalf("the API stored the upload as %q, want Makefile", uploaded.File.Filename)
+	}
+
+	for _, force := range []bool{false, true} {
+		dir := t.TempDir()
+		args := []string{"files", "download", uploaded.File.ID, "--session-id", sessionID}
+		if force {
+			args = append(args, "--force")
+		}
+		result = runCLIIn(t, bin, dir, args...)
+		requireFailure(t, result)
+		if !containsString(result.Stderr+result.Stdout, "refusing to save") || !containsString(result.Stderr+result.Stdout, "--path") {
+			t.Fatalf("refusal does not name --path: %s %s", result.Stdout, result.Stderr)
+		}
+		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+			t.Fatalf("download left %v in the working directory (%v)", entries, err)
+		}
+	}
+
+	dir := t.TempDir()
+	result = runCLIIn(t, bin, dir, "files", "download", uploaded.File.ID, "--session-id", sessionID, "--path", "Makefile")
+	requireSuccess(t, result)
+	if got, err := os.ReadFile(filepath.Join(dir, "Makefile")); err != nil || !bytes.Equal(got, content) {
+		t.Fatalf("download content = %q (%v)", got, err)
+	}
+}
