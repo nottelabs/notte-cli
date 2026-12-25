@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"path/filepath"
 	"strings"
 	"unicode"
 
@@ -32,6 +31,8 @@ var projectFileNames = map[string]bool{
 	// Python
 	"pyproject.toml": true, "setup.py": true, "setup.cfg": true, "requirements.txt": true,
 	"pipfile": true, "tox.ini": true, "pytest.ini": true, "noxfile.py": true,
+	// npm runs node-gyp on a package's binding.gyp at install
+	"binding.gyp": true,
 	// Ruby, PHP
 	"gemfile": true, "gemfile.lock": true, "composer.json": true,
 	// Go, Rust
@@ -66,10 +67,10 @@ var actedOnExtensions = map[string]bool{
 	// or the file is opened.
 	".lnk": true, ".url": true, ".scf": true, ".library-ms": true,
 	".searchconnector-ms": true, ".desktop": true, ".command": true, ".terminal": true,
-	// Python imports source from the working directory under python -m and
-	// -c, shadowing the module of the same name (json.py, conftest.py,
-	// sitecustomize.py).
-	".py": true, ".pyc": true, ".pth": true,
+	// Python imports source and native modules from the working directory
+	// under python -m and -c, shadowing the module of the same name (json.py,
+	// json.so, conftest.py, sitecustomize.py).
+	".py": true, ".pyc": true, ".pth": true, ".so": true, ".pyd": true,
 }
 
 // windowsDeviceNames are the names Windows maps to a device whatever their
@@ -92,27 +93,31 @@ func refusedDownloadReason(name string) string {
 	if strings.TrimSpace(name) == "" || name == "." || name == ".." {
 		return "nothing usable is left"
 	}
-	for _, r := range name {
-		switch {
-		case r == unicode.ReplacementChar:
-			return "it is not valid text"
-		case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
-			return "it holds a control or invisible character"
-		case strings.ContainsRune(`<>:"|?*\/`, r):
-			return "it holds a character Windows gives a meaning"
+	// Each check reads the name as sent and as folded, so a fullwidth dot,
+	// slash or asterisk counts as the character it folds to.
+	folded := foldName(name)
+	for _, form := range []string{name, folded} {
+		for _, r := range form {
+			switch {
+			case r == unicode.ReplacementChar:
+				return "it is not valid text"
+			case unicode.IsControl(r) || unicode.Is(unicode.Cf, r):
+				return "it holds a control or invisible character"
+			case strings.ContainsRune(`<>:"|?*\/`, r):
+				return "it holds a character Windows gives a meaning"
+			}
+		}
+		if strings.HasSuffix(form, ".") || strings.HasSuffix(form, " ") {
+			return "it ends with a dot or a space, which Windows removes"
 		}
 	}
-	if strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ") {
-		return "it ends with a dot or a space, which Windows removes"
-	}
-	folded := foldName(name)
 	if strings.HasPrefix(name, ".") || strings.HasPrefix(folded, ".") {
 		return "it is a hidden file, which shells and tools read as configuration"
 	}
 	if projectFileNames[folded] {
 		return "build tools and project loaders read a file of that name"
 	}
-	if actedOnExtensions[filepath.Ext(folded)] {
+	if dot := strings.LastIndexByte(folded, '.'); dot > 0 && actedOnExtensions[folded[dot:]] {
 		return "programs run or load a file with that extension from the folder"
 	}
 	stem, _, _ := strings.Cut(folded, ".")
@@ -123,12 +128,9 @@ func refusedDownloadReason(name string) string {
 	return ""
 }
 
-// isWindowsPortName reports COM0-9 and LPT0-9, with the superscript digits
-// Windows also accepts.
+// isWindowsPortName reports COM0-9 and LPT0-9. stem is folded, and NFKC has
+// already turned the superscript digits Windows also accepts into ASCII.
 func isWindowsPortName(stem string) bool {
-	if !strings.HasPrefix(stem, "com") && !strings.HasPrefix(stem, "lpt") {
-		return false
-	}
-	digit := []rune(stem[3:])
-	return len(digit) == 1 && (unicode.IsDigit(digit[0]) || strings.ContainsRune("\u00b9\u00b2\u00b3", digit[0]))
+	return len(stem) == 4 && (strings.HasPrefix(stem, "com") || strings.HasPrefix(stem, "lpt")) &&
+		stem[3] >= '0' && stem[3] <= '9'
 }

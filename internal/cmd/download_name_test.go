@@ -27,9 +27,10 @@ var refusedDownloadNames = []string{
 	"Gemfile", "package.json", "pyproject.toml", "setup.py", "conftest.py",
 	"sitecustomize.py", "go.mod", "Cargo.toml", "build.rs", "build.gradle",
 	"gradlew", "pom.xml", "CMakeLists.txt", "flake.nix", "mise.toml",
-	"Taskfile.yml", "desktop.ini", "autorun.inf",
-	// Python source shadows a module of the same name under python -m/-c.
-	"json.py", "requests.py",
+	"Taskfile.yml", "desktop.ini", "autorun.inf", "binding.gyp",
+	// Python source and native modules shadow a module of the same name under
+	// python -m/-c.
+	"json.py", "requests.py", "json.so", "json.pyd",
 	// Files Windows runs from the working directory or acts on when the folder
 	// is opened.
 	"git.exe", "git.bat", "python.cmd", "npm.com", "notte.ps1", "run.vbs",
@@ -43,6 +44,9 @@ var refusedDownloadNames = []string{
 	// Unicode treats as a refused name: Kelvin sign K, long s, fullwidth
 	// letters and a one-dot leader.
 	"Ma\u212aefile", "\u017fetup.py", "\uff2dakefile", "\u2024zshrc",
+	// Fullwidth forms of a trailing dot, an asterisk and a slash before an
+	// extension.
+	"Makefile\uff0e", "a\uff0ab.txt", "report\uff0f.exe",
 	// Control and invisible characters, and characters Windows gives a meaning.
 	"report\x00.txt", "report\n.txt", "report\x1b[31m.txt", "report\u0085.txt",
 	"report\u202egnp.exe", "report\u200b.txt", "report:stream.txt",
@@ -56,6 +60,8 @@ var acceptedDownloadNames = []string{
 	"rapport-\u00e9t\u00e9.pdf", "\u5831\u544a.xlsx", "page.html", "screenshot.png",
 	"Makefile.txt", "notes.md", "makefile-notes.pdf", "data.tar.gz",
 	"console.log", "nullable.txt", "con-fig.txt", "COM10.txt", "make file.txt",
+	// Not device names: a non-ASCII digit, and a space Windows keeps.
+	"com\u0663.txt", "nul\u1680.log",
 }
 
 func TestSafeDownloadNameRefusesNamesToolsActOn(t *testing.T) {
