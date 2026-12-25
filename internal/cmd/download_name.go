@@ -71,6 +71,8 @@ var actedOnExtensions = map[string]bool{
 	// under python -m and -c, shadowing the module of the same name (json.py,
 	// json.so, conftest.py, sitecustomize.py).
 	".py": true, ".pyc": true, ".pth": true, ".so": true, ".pyd": true,
+	// Node's require loads index.node from a directory as native code.
+	".node": true,
 }
 
 // windowsDeviceNames are the names Windows maps to a device whatever their
