@@ -246,13 +246,22 @@ func waitFunction(ctx context.Context, client *api.NotteClient, id, runID string
 // each redirect, so x-notte-api-key would otherwise follow the request
 // anywhere. Only the first hop of a 307/308 from the API origin, the handoff
 // to the function runner, keeps the key. A runner cannot pass it on again,
-// even to another path on its own origin.
+// even to another path on its own origin. The body, which holds the run's
+// variables, goes only to the API's origin and to the runner the API handed
+// off to.
 func checkStartRedirect(req *http.Request, via []*http.Request) error {
-	// The API client's policy, checked against the hop that answered.
-	if err := api.CheckRedirect(req, via); err != nil {
+	// The API client's URL policy, checked against the hop that answered.
+	if err := api.CheckRedirectURL(req, via); err != nil {
 		return err
 	}
+	bodyOrigins := []*url.URL{via[0].URL}
+	if len(via) > 1 && startRedirectKeepsKey(via[1], via[:1]) {
+		bodyOrigins = append(bodyOrigins, via[1].URL)
+	}
 	if !startRedirectKeepsKey(req, via) {
+		if err := api.BodyRedirectRefusal(req, bodyOrigins...); err != nil {
+			return err
+		}
 		req.Header.Del("x-notte-api-key")
 	}
 	return nil
