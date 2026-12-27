@@ -72,12 +72,12 @@ func installMethod() string {
 }
 
 // fingerprint groups events into issues: the command and the API's error code
-// when there is one, else the command and the message without its numbers,
+// when there is one that looks like a code, else the command and the message without its numbers,
 // quoted names, paths or IDs.
 func fingerprint(command string, err error, message string) []string {
 	var apiErr *apierrors.APIError
-	if errors.As(err, &apiErr) && apiErr.Code != "" {
-		return []string{command, apiErr.Code}
+	if errors.As(err, &apiErr) && apiErr.ReportCode() != "" {
+		return []string{command, apiErr.ReportCode()}
 	}
 	return []string{command, normalize(message)}
 }

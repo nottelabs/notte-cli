@@ -164,7 +164,8 @@ func extractScrapeStructuredData(resp *api.DataSpace) (any, error) {
 	}
 	if resp.Structured.Success != nil && !*resp.Structured.Success {
 		if resp.Structured.Error != nil && *resp.Structured.Error != "" {
-			return nil, fmt.Errorf("%s", apierrors.StripTerminalControls(*resp.Structured.Error))
+			// The extractor's error can quote the page or the data it read.
+			return nil, apierrors.Remote("scrape failed", apierrors.StripTerminalControls(*resp.Structured.Error))
 		}
 		return nil, fmt.Errorf("scrape failed")
 	}
@@ -288,26 +289,27 @@ func executionFailureError(detail *api.SerializedError, exception *string, messa
 	if detail != nil {
 		errorType = detail.ErrorType
 	}
-	return &pageActionError{err: pageActionFailure(detail, exception, message), errorType: errorType}
+	return &pageActionError{text: pageActionFailure(detail, exception, message), errorType: errorType}
 }
 
 // pageActionError is a page action that failed in the browser. Its text comes
 // from the page and the API, so an error report names only its type.
 type pageActionError struct {
-	err       error
+	text      string
 	errorType string
 }
 
-func (e *pageActionError) Error() string { return e.err.Error() }
+func (e *pageActionError) Error() string { return e.text }
 
 func (e *pageActionError) ReportMessage() string {
-	if e.errorType == "" {
-		return "page action failed"
+	if errorType := apierrors.ReportCode(e.errorType); errorType != "" {
+		return "page action failed: " + errorType
 	}
-	return "page action failed: " + e.errorType
+	return "page action failed"
 }
 
-func pageActionFailure(detail *api.SerializedError, exception *string, message string) error {
+// pageActionFailure is the text of a failed page action, for the user.
+func pageActionFailure(detail *api.SerializedError, exception *string, message string) string {
 	if detail != nil {
 		reason := detail.DevMessage
 		if reason == "" {
@@ -317,22 +319,22 @@ func pageActionFailure(detail *api.SerializedError, exception *string, message s
 			reason = message
 		}
 		if reason == "" {
-			return fmt.Errorf("%s", detail.ErrorType)
+			return detail.ErrorType
 		}
 		if detail.ErrorType != "" {
-			return fmt.Errorf("%s: %s", detail.ErrorType, reason)
+			return detail.ErrorType + ": " + reason
 		}
-		return fmt.Errorf("%s", reason)
+		return reason
 	}
 
 	if exception != nil && *exception != "" {
 		if message != "" && *exception != message {
-			return fmt.Errorf("%s: %s", *exception, message)
+			return *exception + ": " + message
 		}
-		return fmt.Errorf("%s", *exception)
+		return *exception
 	}
 	if message != "" {
-		return fmt.Errorf("action failed: %s", message)
+		return "action failed: " + message
 	}
-	return fmt.Errorf("action failed")
+	return "action failed"
 }

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/nottelabs/notte-cli/internal/config"
+	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 )
 
 // `notte login` uses the OAuth 2.0 device authorization grant (RFC 8628).
@@ -84,6 +85,14 @@ func (e *oauthError) Error() string {
 		return e.Description
 	}
 	return e.Code
+}
+
+// ReportMessage names the OAuth error code, never the server's description.
+func (e *oauthError) ReportMessage() string {
+	if code := apierrors.ReportCode(e.Code); code != "" {
+		return "login failed: " + code
+	}
+	return "login failed"
 }
 
 // DeviceFlow talks to the API's device endpoints. The zero value is not
@@ -293,7 +302,7 @@ func responseError(resp *http.Response) error {
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	var oerr oauthError
 	if json.Unmarshal(body, &oerr) == nil && oerr.Code != "" {
-		return fmt.Errorf("%s (HTTP %d)", oerr.Error(), resp.StatusCode)
+		return fmt.Errorf("%w (HTTP %d)", &oerr, resp.StatusCode)
 	}
 	if resp.StatusCode == http.StatusNotFound {
 		return fmt.Errorf("this API does not support `notte login` yet (HTTP 404)")
