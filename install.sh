@@ -23,6 +23,12 @@ need() {
 	command -v "$1" >/dev/null 2>&1 || fail "$1 is required"
 }
 
+# Every download goes through fetch: HTTPS only, redirects included, since what
+# it downloads is installed and run.
+fetch() {
+	curl --proto '=https' --proto-redir '=https' -fsSL "$@"
+}
+
 # Install the extracted binary into $1, running mkdir and install under $2 (e.g. sudo).
 install_to() {
 	$2 mkdir -p -- "$1" && $2 install -m 755 -- "$tmp/notte" "$1/notte"
@@ -50,7 +56,7 @@ main() {
 	version="${NOTTE_VERSION:-}"
 	if [ -z "$version" ]; then
 		# releases/latest redirects to the newest tag, e.g. .../releases/tag/v1.2.3
-		latest_url=$(curl -fsSL -o /dev/null -w '%{url_effective}' "$RELEASES/latest")
+		latest_url=$(fetch -o /dev/null -w '%{url_effective}' "$RELEASES/latest")
 		version="${latest_url##*/tag/v}"
 		if [ -z "$version" ] || [ "$version" = "$latest_url" ]; then
 			fail "could not resolve the latest release"
@@ -63,9 +69,9 @@ main() {
 	trap 'rm -rf "$tmp"' EXIT
 
 	echo "Downloading notte $version for $os/$arch"
-	curl -fsSL -o "$tmp/$archive" "$RELEASES/download/v$version/$archive" ||
+	fetch -o "$tmp/$archive" "$RELEASES/download/v$version/$archive" ||
 		fail "download failed: $RELEASES/download/v$version/$archive"
-	curl -fsSL -o "$tmp/checksums.txt" "$RELEASES/download/v$version/checksums.txt" ||
+	fetch -o "$tmp/checksums.txt" "$RELEASES/download/v$version/checksums.txt" ||
 		fail "could not download checksums.txt"
 
 	expected=$(awk -v f="$archive" '$2 == f { print $1 }' "$tmp/checksums.txt")

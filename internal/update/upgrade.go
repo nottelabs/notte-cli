@@ -5,13 +5,16 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"time"
 
+	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/childproc"
 	"github.com/nottelabs/notte-cli/internal/config"
 )
@@ -34,6 +37,17 @@ const InstallScriptURL = "https://notte.cc/install-cli.sh"
 
 // installScriptURL can be overridden in tests.
 var installScriptURL = InstallScriptURL
+
+// installScriptHosts are the hosts the install script download may be
+// redirected to, besides the host of installScriptURL itself, each with the
+// path prefix it must serve: notte.cc redirects to www.notte.cc, which
+// redirects to the script in this repository on GitHub. raw.githubusercontent.com
+// serves every repository, so it is limited to this one.
+var installScriptHosts = map[string]string{
+	"notte.cc":                  "/",
+	"www.notte.cc":              "/",
+	"raw.githubusercontent.com": "/nottelabs/notte-cli/",
+}
 
 // DetectInstallMethod checks how the CLI was installed.
 func DetectInstallMethod() UpgradeMethod {
@@ -138,14 +152,40 @@ func installerEnv(environ []string, dir string) []string {
 	return env
 }
 
+// checkInstallScriptRedirect is the install script download's redirect policy:
+// every hop is HTTPS (api.CheckRedirect) and goes to the script's own host or
+// one of installScriptHosts, since the body it ends at is run as a script.
+func checkInstallScriptRedirect(req *http.Request, via []*http.Request) error {
+	if err := api.CheckRedirect(req, via); err != nil {
+		return err
+	}
+	if start, err := url.Parse(installScriptURL); err == nil && req.URL.Host == start.Host {
+		return nil
+	}
+	prefix, ok := installScriptHosts[req.URL.Host]
+	if !ok {
+		return fmt.Errorf("refusing to follow a redirect to an unexpected host: %s", req.URL.Host)
+	}
+	// The prefix is checked on the cleaned path as sent, so dot segments and
+	// escaped separators cannot step out of it.
+	sent := req.URL.EscapedPath()
+	if path.Clean(req.URL.Path) != req.URL.Path || sent != req.URL.Path || !strings.HasPrefix(sent, prefix) {
+		return fmt.Errorf("refusing to follow a redirect to an unexpected path on %s: %s", req.URL.Host, req.URL.Path)
+	}
+	return nil
+}
+
 // fetchInstallScript downloads the whole script before anything runs, so a
-// failed or truncated download never executes.
+// failed or truncated download never executes. It always applies
+// checkInstallScriptRedirect, whatever redirect policy httpClient has.
 func fetchInstallScript(ctx context.Context, httpClient *http.Client) (string, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, installScriptURL, nil)
 	if err != nil {
 		return "", err
 	}
-	resp, err := httpClient.Do(req)
+	client := *httpClient
+	client.CheckRedirect = checkInstallScriptRedirect
+	resp, err := client.Do(req)
 	if err != nil {
 		return "", fmt.Errorf("downloading the install script: %w", err)
 	}

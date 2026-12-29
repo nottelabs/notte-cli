@@ -204,11 +204,14 @@ jobs:
         if: runner.os == 'Linux'
         run: >-
           shellcheck install.sh import-profile.sh scripts/test-import-profile.sh
-          scripts/check-release-tag.sh scripts/test-check-release-tag.sh
+          scripts/test-install-https.sh scripts/check-release-tag.sh scripts/test-check-release-tag.sh
           scripts/testdata/release-tag/capture.sh
 
       - name: import-profile.sh
         run: sh scripts/test-import-profile.sh
+
+      - name: HTTPS-only downloads
+        run: sh scripts/test-install-https.sh
 
       # release.yml runs this guard on macOS, so it is tested on both runners.
       - name: check-release-tag.sh
