@@ -24,9 +24,25 @@ const secretControls = "safe\x1b]52;c;ZWNobyBwd25lZA==\x07\x1b[2J\u009b31m\rover
 // secretControlsEscaped is how the CLI shows secretControls on a terminal.
 const secretControlsEscaped = `safe\x1b]52;c;ZWNobyBwd25lZA==\a\x1b[2J\u009b31m\rover\ttabbed`
 
+// secretFormat holds only Unicode format characters that reorder or hide text
+// (a right-to-left override, an isolate, a zero-width space, a byte order mark
+// and a tag character), no C0 or C1 control.
+const secretFormat = "invoice\u202efdp.exe \u2066admin\u2069 co\u200bde\ufeff\U000E0041"
+
+const secretFormatEscaped = `invoice\u202efdp.exe \u2066admin\u2069 co\u200bde\ufeff\U000e0041`
+
 func TestFunctionSecretsGetEscapesControlsOnATerminal(t *testing.T) {
+	for name, tc := range map[string]struct{ value, escaped string }{
+		"controls":          {secretControls, secretControlsEscaped},
+		"format characters": {secretFormat, secretFormatEscaped},
+	} {
+		t.Run(name, func(t *testing.T) { testSecretOnATerminal(t, tc.value, tc.escaped) })
+	}
+}
+
+func testSecretOnATerminal(t *testing.T, value, escaped string) {
 	name := "INTEGRATION_SECRET_TTY_" + strings.NewReplacer("-", "_", ":", "_", ".", "_").Replace(time.Now().UTC().Format(time.RFC3339Nano))
-	result := runCLI(t, "function", "secrets", "set", name, secretControls)
+	result := runCLI(t, "function", "secrets", "set", name, value)
 	requireSuccess(t, result)
 	id := jsonField(t, result.Stdout, "id")
 	defer func() {
@@ -38,20 +54,20 @@ func TestFunctionSecretsGetEscapesControlsOnATerminal(t *testing.T) {
 	// Piped: the stored value, byte for byte.
 	result = runCLIWithEnv(t, map[string]string{"NOTTE_NO_UPDATE_CHECK": "1"}, "-o", "text", "function", "secrets", "get", name)
 	requireSuccess(t, result)
-	if result.Stdout != secretControls+"\n" {
-		t.Errorf("piped stdout = %q, want the stored value %q", result.Stdout, secretControls+"\n")
+	if result.Stdout != value+"\n" {
+		t.Errorf("piped stdout = %q, want the stored value %q", result.Stdout, value+"\n")
 	}
 
 	// On a terminal: escaped, and stderr (the same terminal) says so.
 	out := runCLIInTerminal(t, "-o", "text", "function", "secrets", "get", name)
 	// The terminal turns each newline into CR LF; any other CR came from us.
 	out = strings.ReplaceAll(out, "\r\n", "\n")
-	for _, c := range []string{"\x1b", "\x07", "\r", "\u009b"} {
+	for _, c := range []string{"\x1b", "\x07", "\r", "\u009b", "\u202e", "\u2066", "\u200b", "\ufeff", "\U000E0041"} {
 		if strings.Contains(out, c) {
 			t.Errorf("terminal output contains %q:\n%q", c, out)
 		}
 	}
-	if !strings.Contains(out, secretControlsEscaped+"\n") || !strings.Contains(out, "shown escaped") {
+	if !strings.Contains(out, escaped+"\n") || !strings.Contains(out, "shown escaped") {
 		t.Errorf("terminal output should be the escaped value and a warning:\n%q", out)
 	}
 }

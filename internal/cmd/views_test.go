@@ -63,7 +63,7 @@ func TestViewFunctionRun(t *testing.T) {
 		FunctionVersion: &version, SessionId: &session, Result: &result, CreatedAt: at(1),
 		UpdatedAt: api.FlexibleTime{Time: at(1).Add(42 * time.Second)},
 	}
-	if err := viewFunctionRun(text, run, viewNow); err != nil {
+	if err := viewFunctionRun(text, run, result, viewNow); err != nil {
 		t.Fatal(err)
 	}
 	assertLines(t, buf.String(),

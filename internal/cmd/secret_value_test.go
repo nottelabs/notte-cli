@@ -40,6 +40,20 @@ func secretsGet(t *testing.T, value string) (stdout, stderr string) {
 	})
 }
 
+// A value whose only hidden characters are format characters (no C0 or C1
+// control) is escaped on a terminal too.
+func TestFunctionSecretsGet_TerminalEscapesFormatCharacters(t *testing.T) {
+	withFormat(t, "text")
+	withStdoutTerminal(t, true)
+	stdout, stderr := secretsGet(t, "invoice\u202efdp.exe \u2066admin\u2069 co\u200bde\ufeff\U000E0041")
+	if want := `invoice\u202efdp.exe \u2066admin\u2069 co\u200bde\ufeff\U000e0041` + "\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+	if !strings.Contains(stderr, "escaped") {
+		t.Errorf("stderr should say the value is escaped: %q", stderr)
+	}
+}
+
 func TestFunctionSecretsGet_TerminalEscapesControls(t *testing.T) {
 	withFormat(t, "text")
 	withStdoutTerminal(t, true)

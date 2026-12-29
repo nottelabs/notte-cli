@@ -299,3 +299,21 @@ func TestLoginStatusTextOutputStripsTerminalEscapes(t *testing.T) {
 		t.Errorf("status lines lost, got:\n%q", result.Stdout)
 	}
 }
+
+// A run's JSON result is parsed from the API's text: keys that differ only by
+// a format character stay apart, and the characters are shown as \u escapes.
+func TestFunctionRunJSONResultEscapesFormatCharacters(t *testing.T) {
+	const function, run = "fn_terminal_escapes", "run_terminal_escapes"
+	api := fakeAPI(t, "/functions/"+function+"/runs/"+run, `{"function_id":"`+function+`","function_run_id":"`+run+`","status":"closed",`+
+		`"created_at":"2026-12-22T09:00:00Z","updated_at":"2026-12-22T09:00:05Z",`+
+		`"result":"{\"ab\":1,\"a\u200bb\":2,\"file\":\"invoice\u202efdp.exe\"}"}`)
+	result := runTextCLI(t, api.URL, map[string]string{"FORCE_HYPERLINK": "0"},
+		"functions", "run-metadata", "--function-id", function, "--run-id", run)
+	requireSuccess(t, result)
+	requireNone(t, result.Stdout, []string{"\u200b", "\u202e"})
+	for _, want := range []string{`"ab": 1`, `"a\u200bb": 2`, `"file": "invoice\u202efdp.exe"`} {
+		if !strings.Contains(result.Stdout, want) {
+			t.Errorf("missing %s in:\n%q", want, result.Stdout)
+		}
+	}
+}

@@ -158,6 +158,26 @@ func TestRender_FunctionRunResultStripsTerminalControls(t *testing.T) {
 	}
 }
 
+// A JSON result holding raw format characters keeps every key and value: they
+// are shown as \u escapes, so keys that differ only by one stay apart.
+func TestRender_FunctionRunJSONResultEscapesFormatCharacters(t *testing.T) {
+	textMode(t)
+	t.Setenv("FORCE_HYPERLINK", "0")
+	result := "{\"ab\":1,\"a\u200bb\":2,\"file\":\"invoice\u202efdp.exe\"}"
+	run := &api.GetFunctionRunResponse{FunctionId: "fn-1", FunctionRunId: "run-1", Status: api.GetFunctionRunResponseStatusClosed, Result: &result, CreatedAt: at(1), UpdatedAt: at(1)}
+	stdout, _ := testutil.CaptureOutput(func() {
+		if err := render(run); err != nil {
+			t.Fatal(err)
+		}
+	})
+	requireAbsent(t, stdout, []string{"\u200b", "\u202e"})
+	for _, want := range []string{`"ab": 1`, `"a\u200bb": 2`, `"file": "invoice\u202efdp.exe"`} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("missing %s in:\n%q", want, stdout)
+		}
+	}
+}
+
 // A response without a designed view falls back to the generic formatter.
 func TestRender_GenericFallbackStripsTerminalControls(t *testing.T) {
 	textMode(t)
