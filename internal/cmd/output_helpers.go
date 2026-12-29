@@ -150,10 +150,11 @@ func PrintScrapeResponse(resp *api.DataSpace, hasInstructions bool) error {
 	return nil
 }
 
-// displayJSON returns marshaled JSON for the terminal, with DEL and the C1
-// controls, which encoding/json leaves as they are, escaped.
+// displayJSON returns marshaled JSON for the terminal, with DEL, the C1
+// controls and the Unicode format characters, which encoding/json leaves as
+// they are, escaped.
 func displayJSON(b []byte) string {
-	return output.EscapeJSONControls(string(b))
+	return output.DisplayJSON(string(b))
 }
 
 // extractScrapeStructuredData returns the direct payload from structured scrape

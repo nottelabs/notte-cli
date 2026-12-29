@@ -18,11 +18,11 @@ func StripControls(s string) string {
 // fields, pointers, slices, maps, interfaces), has been through StripControls,
 // for printing data the API returned as text. Much of it comes from people the
 // user does not control: a persona's emails and texts, page content, file
-// names. A map key holding a control is escaped instead (\x1b), and escaped
-// again while that collides with another key, so no entry is lost. v itself is
-// not changed, and
-// unexported fields keep their values. Byte slices are left as they are. JSON
-// output never goes through this: its encoder escapes control characters.
+// names. A map key holding a control or format character is escaped instead
+// (\x1b, \u202e), and escaped again while that collides with another key, so
+// no entry is lost. v itself is not changed, and unexported fields keep their
+// values. Byte slices are left as they are. JSON output never goes through
+// this: its encoder escapes control characters.
 func Sanitize[T any](v T) T {
 	in := reflect.ValueOf(&v).Elem()
 	if in.Kind() == reflect.Interface && in.IsNil() {
@@ -114,10 +114,11 @@ func safeMapKey(src, dst, key reflect.Value) reflect.Value {
 	}
 }
 
-// EscapeControls is k, or when k holds a terminal control, k written as a Go
-// string literal's contents (\x1b, \r, \u009b), so that every byte of it can
-// still be read off the screen. Its result holds no control, so applying it
-// again changes nothing: a key Sanitize already escaped prints as it is.
+// EscapeControls is k, or when k holds a terminal control or a Unicode format
+// character, k written as a Go string literal's contents (\x1b, \r, \u009b,
+// \u202e), so that every byte of it can still be read off the screen. Its
+// result holds no control, so applying it again changes nothing: a key
+// Sanitize already escaped prints as it is.
 func EscapeControls(k string) string {
 	if StripControls(k) != k {
 		return quoteInner(k)

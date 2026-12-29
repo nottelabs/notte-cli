@@ -20,8 +20,12 @@ import (
 // and move the cursor (CSI), set the window title, rewrite the clipboard and
 // hide a link behind innocent text (OSC), a C1 CSI, a carriage return that
 // overwrites the line, a DEL and a bell, and an 8-bit OSC ended by an 8-bit ST.
-// The 8-bit controls are written as JSON escapes; the CLI gets the code points.
-const terminalPayload = `safe\u001b[2J\u001b[Htext` +
+// Unicode format characters follow the first sequence: a right-to-left
+// override, an isolate and a mark reorder the text around them, and a
+// zero-width space and joiner, a byte order mark and a tag character are
+// invisible. The 8-bit controls and format characters are written as JSON
+// escapes; the CLI gets the code points.
+const terminalPayload = `safe\u001b[2J\u202e\u2066\u200f\u200b\u200d\ufeff\udb40\udc41\u001b[Htext` +
 	`\u001b]0;pwned\u0007` +
 	`\u001b]52;c;ZWNobyBwd25lZA==\u001b\\` +
 	`\u001b]8;;https://attacker.example/\u001b\\click\u001b]8;;\u001b\\` +
@@ -34,7 +38,10 @@ const terminalPayload = `safe\u001b[2J\u001b[Htext` +
 // rawControls must never reach the terminal. strippedText is what stripping
 // the payload's sequences removes; JSON views show it escaped instead.
 var (
-	rawControls  = []string{"\x1b", "\x07", "\r", "\x7f", "\u009b", "\u009d", "\u009c"}
+	rawControls = []string{
+		"\x1b", "\x07", "\r", "\x7f", "\u009b", "\u009d", "\u009c",
+		"\u202e", "\u2066", "\u200f", "\u200b", "\u200d", "\ufeff", "\U000E0041",
+	}
 	strippedText = []string{"attacker.example", "ZWNobyBwd25lZA==", "pwned", "c1title"}
 )
 
@@ -136,8 +143,10 @@ func TestInstructedScrapeTextOutputStripsTerminalEscapes(t *testing.T) {
 	result := runTextCLI(t, ok.URL, env, "page", "scrape", "--instructions", "get the title")
 	requireSuccess(t, result)
 	requireNone(t, result.Stdout, rawControls)
-	// DEL and C1 controls are shown as JSON escapes; C0 ones already were.
-	if !strings.Contains(result.Stdout, `\u009b31m`) || !strings.Contains(result.Stdout, `\u007f`) || !strings.Contains(result.Stdout, `\u001b[2J`) {
+	// DEL, C1 controls and format characters are shown as JSON escapes; C0
+	// ones already were.
+	if !strings.Contains(result.Stdout, `\u009b31m`) || !strings.Contains(result.Stdout, `\u007f`) || !strings.Contains(result.Stdout, `\u001b[2J`) ||
+		!strings.Contains(result.Stdout, `\u202e\u2066\u200f\u200b\u200d\ufeff\udb40\udc41`) {
 		t.Errorf("structured data not shown escaped, got:\n%q", result.Stdout)
 	}
 

@@ -6,6 +6,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // apiErrorResponse represents the JSON error format from the API
@@ -272,13 +273,20 @@ func SanitizeMessage(msg string) string {
 // and every other C0 or C1 control character and DEL. Newlines and tabs stay.
 // An OSC or DCS string that reaches another control character before its
 // terminator loses only its introducer, so the rest of the text stays visible.
+//
+// It also removes the Unicode format characters (category Cf), which change how
+// the text reads without being seen: bidirectional embeddings, overrides,
+// isolates and marks reorder the characters around them, and zero-width
+// spaces and joiners, the word joiner, the byte order mark, the soft hyphen
+// and the tag characters are invisible. Download names refuse the same set
+// (checkDownloadName).
 func StripTerminalControls(s string) string {
 	rs := []rune(s)
 	var sb strings.Builder
 	sb.Grow(len(s))
 	for i := 0; i < len(rs); i++ {
 		r := rs[i]
-		if r == '\n' || r == '\t' || (r >= 0x20 && r != 0x7f && (r < 0x80 || r > 0x9f)) {
+		if IsDisplayed(r) {
 			sb.WriteRune(r)
 			continue
 		}
@@ -317,6 +325,19 @@ func StripTerminalControls(s string) string {
 		i = next - 1
 	}
 	return sb.String()
+}
+
+// IsDisplayed reports whether a terminal shows r as it is: a newline, a tab, or
+// a printable character that is neither a C1 control, DEL nor a Unicode format
+// character.
+func IsDisplayed(r rune) bool {
+	if r == '\n' || r == '\t' {
+		return true
+	}
+	if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
+		return false
+	}
+	return r < 0xad || !unicode.Is(unicode.Cf, r)
 }
 
 // stringTerminatorEnd returns the index just past the BEL or ST (ESC \ or C1

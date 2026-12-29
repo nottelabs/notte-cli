@@ -473,6 +473,18 @@ func TestStripTerminalControls(t *testing.T) {
 		{"lone ESC at end", "text\x1b", "text"},
 		{"carriage return, bell, backspace, DEL", "a\rb\x07c\x08d\x7fe", "abcde"},
 		{"other C0 and C1", "a\x00b\x0bc\u0085d\u009fe", "abcde"},
+		{"right-to-left override", "invoice\u202efdp.exe", "invoicefdp.exe"},
+		{"bidi embeddings, overrides and pop", "a\u202ab\u202bc\u202cd\u202de\u202ef", "abcdef"},
+		{"bidi isolates", "\u2066admin@notte.cc\u2069 \u2067x\u2068y\u2069", "admin@notte.cc xy"},
+		{"bidi marks", "a\u200eb\u200fc\u061cd", "abcd"},
+		{"zero-width characters", "co\u200bde\u200c1\u200d2\u20603\ufeff4", "code1234"},
+		{"invisible operators", "a\u2061b\u2062c\u2063d\u2064e", "abcde"},
+		{"soft hyphen and Mongolian vowel separator", "pay\u00adpal\u180e", "paypal"},
+		{"tag characters", "hi\U000E0001\U000E0041\U000E007F", "hi"},
+		{"interlinear annotation and Arabic number sign", "a\ufff9b\ufffbc\u0600d", "abcd"},
+		{"bidi formatting inside an escape sequence", "\x1b]0;t\u202e\x07text", "text"},
+		{"keeps right-to-left letters", "\u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627", "\u05e9\u05dc\u05d5\u05dd \u0645\u0631\u062d\u0628\u0627"},
+		{"keeps variation selectors and emoji", "\u2764\ufe0f \U0001F600", "\u2764\ufe0f \U0001F600"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

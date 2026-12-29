@@ -925,7 +925,7 @@ func printSecretValue(stdout, stderr io.Writer, value string) error {
 			if _, err := fmt.Fprintln(stdout, escaped); err != nil {
 				return err
 			}
-			_, err := fmt.Fprintln(stderr, "Warning: the value holds terminal control characters, so they are shown escaped. "+
+			_, err := fmt.Fprintln(stderr, "Warning: the value holds terminal control or invisible characters, so they are shown escaped. "+
 				"Pipe it, or use -o json, for the raw value.")
 			return err
 		}
