@@ -11,12 +11,13 @@ import (
 	"mime"
 	"mime/multipart"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
+
+	"github.com/nottelabs/notte-cli/internal/api"
 )
 
 var (
@@ -104,8 +105,22 @@ type sessionFilesPage struct {
 	Offset int           `json:"offset"`
 }
 
-func sessionFilesURL(clientBaseURL, id string) string {
-	return strings.TrimRight(clientBaseURL, "/") + "/sessions/" + url.PathEscape(sessionID) + "/files" + id
+// sessionFilesURL is the files endpoint of the selected session, or of one of
+// its files when fileID is not empty.
+func sessionFilesURL(clientBaseURL, fileID string) (string, error) {
+	session, err := api.PathSegment(sessionID)
+	if err != nil {
+		return "", err
+	}
+	endpoint := strings.TrimRight(clientBaseURL, "/") + "/sessions/" + session + "/files"
+	if fileID == "" {
+		return endpoint, nil
+	}
+	file, err := api.PathSegment(fileID)
+	if err != nil {
+		return "", err
+	}
+	return endpoint + "/" + file, nil
 }
 
 func resolveFilesSource(from string, uploads, downloads bool) (string, error) {
@@ -238,7 +253,11 @@ func runFilesList(cmd *cobra.Command, args []string) error {
 	}
 	ctx, cancel := GetContextWithTimeout(cmd.Context())
 	defer cancel()
-	endpoint := sessionFilesURL(client.BaseURL(), "") + "?limit=1000"
+	endpoint, err := sessionFilesURL(client.BaseURL(), "")
+	if err != nil {
+		return err
+	}
+	endpoint += "?limit=1000"
 	if source == filesSourceUploads {
 		endpoint += "&source=user_upload"
 	} else {
@@ -318,7 +337,11 @@ func runFilesUpload(cmd *cobra.Command, args []string) error {
 	filename := filepath.Base(filePath)
 	ctx, cancel := GetContextWithTimeout(cmd.Context())
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sessionFilesURL(client.BaseURL(), ""), &buf)
+	endpoint, err := sessionFilesURL(client.BaseURL(), "")
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &buf)
 	if err != nil {
 		return err
 	}
@@ -358,9 +381,11 @@ func runFilesDownload(cmd *cobra.Command, args []string) error {
 	ctx, cancel := GetContextWithTimeout(cmd.Context())
 	defer cancel()
 
-	req, err := http.NewRequestWithContext(
-		ctx, http.MethodGet, sessionFilesURL(client.BaseURL(), "/"+url.PathEscape(fileID)), nil,
-	)
+	endpoint, err := sessionFilesURL(client.BaseURL(), fileID)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 	if err != nil {
 		return err
 	}

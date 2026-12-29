@@ -155,6 +155,12 @@ sed -i.bak 's/^func NewClient(/func newGeneratedClient(/g' "$OUTPUT_DIR/client.g
 # Also update the call to NewClient within NewClientWithResponses
 sed -i.bak 's/NewClient(server, opts\.\.\.)/newGeneratedClient(server, opts...)/g' "$OUTPUT_DIR/client.gen.go"
 
+# Route every path parameter through styleParam (internal/api/path_param.go),
+# which refuses IDs that cannot be one path segment ('', '.', '..', control
+# characters) before the request URL is built and its dot segments resolved.
+# TestGeneratedPathParamsAreChecked fails if one is left out.
+sed -i.bak 's/runtime\.StyleParamWithLocation(\(.*runtime\.ParamLocationPath\)/styleParam(\1/' "$OUTPUT_DIR/client.gen.go"
+
 # Replace time.Time with FlexibleTime in struct fields for flexible timestamp parsing
 # This handles API responses that don't include timezone info.
 #

@@ -128,6 +128,12 @@ type resilientTransport struct {
 }
 
 func (t *resilientTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	// No API route has a dot segment: one comes from an ID that skipped
+	// PathSegment, and resolving it would reach another route of the server.
+	if hasDotSegment(req.URL.EscapedPath()) {
+		return nil, fmt.Errorf("request path %q contains a dot segment, which would reach another route", req.URL.EscapedPath())
+	}
+
 	// Check circuit breaker
 	if !t.circuitBreaker.Allow() {
 		return nil, &notteErrors.CircuitBreakerError{

@@ -21236,7 +21236,7 @@ func NewAgentStatusRequest(server string, agentId string, params *AgentStatusPar
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "agent_id", runtime.ParamLocationPath, agentId)
+	pathParam0, err = styleParam("simple", false, "agent_id", runtime.ParamLocationPath, agentId)
 	if err != nil {
 		return nil, err
 	}
@@ -21296,7 +21296,7 @@ func NewAgentStopRequest(server string, agentId string, params *AgentStopParams)
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "agent_id", runtime.ParamLocationPath, agentId)
+	pathParam0, err = styleParam("simple", false, "agent_id", runtime.ParamLocationPath, agentId)
 	if err != nil {
 		return nil, err
 	}
@@ -21374,7 +21374,7 @@ func NewGetScriptRequest(server string, agentId string, params *GetScriptParams)
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "agent_id", runtime.ParamLocationPath, agentId)
+	pathParam0, err = styleParam("simple", false, "agent_id", runtime.ParamLocationPath, agentId)
 	if err != nil {
 		return nil, err
 	}
@@ -22071,7 +22071,7 @@ func NewDetailRequest(server string, requestId openapi_types.UUID, params *Detai
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "request_id", runtime.ParamLocationPath, requestId)
+	pathParam0, err = styleParam("simple", false, "request_id", runtime.ParamLocationPath, requestId)
 	if err != nil {
 		return nil, err
 	}
@@ -23477,7 +23477,7 @@ func NewDeleteRequest(server string, monitorId string, params *DeleteParams) (*h
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
@@ -23570,7 +23570,7 @@ func NewRetrieveRequest(server string, monitorId string, params *RetrieveParams)
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
@@ -23674,7 +23674,7 @@ func NewUpdateRequestWithBody(server string, monitorId string, params *UpdatePar
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
@@ -23769,7 +23769,7 @@ func NewChangesRequest(server string, monitorId string, params *ChangesParams) (
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
@@ -23948,14 +23948,14 @@ func NewRetrieveChangeRequest(server string, monitorId string, changeId string, 
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "change_id", runtime.ParamLocationPath, changeId)
+	pathParam1, err = styleParam("simple", false, "change_id", runtime.ParamLocationPath, changeId)
 	if err != nil {
 		return nil, err
 	}
@@ -24048,7 +24048,7 @@ func NewRunNowRequest(server string, monitorId string, params *RunNowParams) (*h
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
@@ -24141,7 +24141,7 @@ func NewRunsRequest(server string, monitorId string, params *RunsParams) (*http.
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
@@ -24288,14 +24288,14 @@ func NewRetrieveRunRequest(server string, monitorId string, runId string, params
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "run_id", runtime.ParamLocationPath, runId)
+	pathParam1, err = styleParam("simple", false, "run_id", runtime.ParamLocationPath, runId)
 	if err != nil {
 		return nil, err
 	}
@@ -24388,7 +24388,7 @@ func NewRotateSecretRequest(server string, monitorId string, params *RotateSecre
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
+	pathParam0, err = styleParam("simple", false, "monitor_id", runtime.ParamLocationPath, monitorId)
 	if err != nil {
 		return nil, err
 	}
@@ -25196,7 +25196,7 @@ func NewRetrieveDeliveryRequest(server string, deliveryId string, params *Retrie
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "delivery_id", runtime.ParamLocationPath, deliveryId)
+	pathParam0, err = styleParam("simple", false, "delivery_id", runtime.ParamLocationPath, deliveryId)
 	if err != nil {
 		return nil, err
 	}
@@ -25289,7 +25289,7 @@ func NewAttemptsRequest(server string, deliveryId string, params *AttemptsParams
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "delivery_id", runtime.ParamLocationPath, deliveryId)
+	pathParam0, err = styleParam("simple", false, "delivery_id", runtime.ParamLocationPath, deliveryId)
 	if err != nil {
 		return nil, err
 	}
@@ -25431,7 +25431,7 @@ func NewRetryRequestWithBody(server string, deliveryId string, params *RetryPara
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "delivery_id", runtime.ParamLocationPath, deliveryId)
+	pathParam0, err = styleParam("simple", false, "delivery_id", runtime.ParamLocationPath, deliveryId)
 	if err != nil {
 		return nil, err
 	}
@@ -25645,7 +25645,7 @@ func NewExtensionDeleteRequest(server string, extensionId string, params *Extens
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "extension_id", runtime.ParamLocationPath, extensionId)
+	pathParam0, err = styleParam("simple", false, "extension_id", runtime.ParamLocationPath, extensionId)
 	if err != nil {
 		return nil, err
 	}
@@ -25705,7 +25705,7 @@ func NewExtensionGetRequest(server string, extensionId string, params *Extension
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "extension_id", runtime.ParamLocationPath, extensionId)
+	pathParam0, err = styleParam("simple", false, "extension_id", runtime.ParamLocationPath, extensionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26056,7 +26056,7 @@ func NewFunctionDeleteRequest(server string, functionId string, params *Function
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26116,7 +26116,7 @@ func NewFunctionDownloadUrlRequest(server string, functionId string, params *Fun
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26241,7 +26241,7 @@ func NewFunctionMetadataUpdateRequestWithBody(server string, functionId string, 
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26303,7 +26303,7 @@ func NewFunctionUpdateRequestWithBody(server string, functionId string, params *
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26403,7 +26403,7 @@ func NewFunctionForkRequest(server string, functionId string, params *FunctionFo
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26474,7 +26474,7 @@ func NewFunctionRollbackRequestWithBody(server string, functionId string, params
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26569,7 +26569,7 @@ func NewFunctionConditionalRollbackRequestWithBody(server string, functionId str
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26653,7 +26653,7 @@ func NewListFunctionRunsByFunctionIdRequest(server string, functionId string, pa
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26826,7 +26826,7 @@ func NewFunctionRunStartRequestWithBody(server string, functionId string, params
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -26910,14 +26910,14 @@ func NewFunctionRunStopRequest(server string, functionId string, runId string, p
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "run_id", runtime.ParamLocationPath, runId)
+	pathParam1, err = styleParam("simple", false, "run_id", runtime.ParamLocationPath, runId)
 	if err != nil {
 		return nil, err
 	}
@@ -26977,14 +26977,14 @@ func NewFunctionRunGetMetadataRequest(server string, functionId string, runId st
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "run_id", runtime.ParamLocationPath, runId)
+	pathParam1, err = styleParam("simple", false, "run_id", runtime.ParamLocationPath, runId)
 	if err != nil {
 		return nil, err
 	}
@@ -27077,14 +27077,14 @@ func NewFunctionRunUpdateMetadataRequestWithBody(server string, functionId strin
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "run_id", runtime.ParamLocationPath, runId)
+	pathParam1, err = styleParam("simple", false, "run_id", runtime.ParamLocationPath, runId)
 	if err != nil {
 		return nil, err
 	}
@@ -27146,21 +27146,21 @@ func NewDownloadRunPayloadRequest(server string, functionId string, runId string
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "run_id", runtime.ParamLocationPath, runId)
+	pathParam1, err = styleParam("simple", false, "run_id", runtime.ParamLocationPath, runId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam2 string
 
-	pathParam2, err = runtime.StyleParamWithLocation("simple", false, "field", runtime.ParamLocationPath, field)
+	pathParam2, err = styleParam("simple", false, "field", runtime.ParamLocationPath, field)
 	if err != nil {
 		return nil, err
 	}
@@ -27231,21 +27231,21 @@ func NewPrepareRunPayloadUploadRequestWithBody(server string, functionId string,
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "run_id", runtime.ParamLocationPath, runId)
+	pathParam1, err = styleParam("simple", false, "run_id", runtime.ParamLocationPath, runId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam2 string
 
-	pathParam2, err = runtime.StyleParamWithLocation("simple", false, "field", runtime.ParamLocationPath, field)
+	pathParam2, err = styleParam("simple", false, "field", runtime.ParamLocationPath, field)
 	if err != nil {
 		return nil, err
 	}
@@ -27307,7 +27307,7 @@ func NewFunctionScheduleDeleteRequest(server string, functionId string, params *
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -27378,7 +27378,7 @@ func NewFunctionScheduleSetRequestWithBody(server string, functionId string, par
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -27440,7 +27440,7 @@ func NewFunctionSchedulesListRequest(server string, functionId string, params *F
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -27511,7 +27511,7 @@ func NewFunctionSchedulesAddRequestWithBody(server string, functionId string, pa
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -27573,7 +27573,7 @@ func NewFunctionSchedulesResumeRequest(server string, functionId string, params 
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
@@ -27633,14 +27633,14 @@ func NewFunctionSchedulesRemoveRequest(server string, functionId string, schedul
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "schedule_id", runtime.ParamLocationPath, scheduleId)
+	pathParam1, err = styleParam("simple", false, "schedule_id", runtime.ParamLocationPath, scheduleId)
 	if err != nil {
 		return nil, err
 	}
@@ -27711,14 +27711,14 @@ func NewFunctionSchedulesUpdateRequestWithBody(server string, functionId string,
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "function_id", runtime.ParamLocationPath, functionId)
+	pathParam0, err = styleParam("simple", false, "function_id", runtime.ParamLocationPath, functionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "schedule_id", runtime.ParamLocationPath, scheduleId)
+	pathParam1, err = styleParam("simple", false, "schedule_id", runtime.ParamLocationPath, scheduleId)
 	if err != nil {
 		return nil, err
 	}
@@ -28058,7 +28058,7 @@ func NewMailboxDeleteRequest(server string, mailboxId string, params *MailboxDel
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "mailbox_id", runtime.ParamLocationPath, mailboxId)
+	pathParam0, err = styleParam("simple", false, "mailbox_id", runtime.ParamLocationPath, mailboxId)
 	if err != nil {
 		return nil, err
 	}
@@ -28118,7 +28118,7 @@ func NewMailboxGetRequest(server string, mailboxId string, params *MailboxGetPar
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "mailbox_id", runtime.ParamLocationPath, mailboxId)
+	pathParam0, err = styleParam("simple", false, "mailbox_id", runtime.ParamLocationPath, mailboxId)
 	if err != nil {
 		return nil, err
 	}
@@ -28189,7 +28189,7 @@ func NewMailboxUpdateRequestWithBody(server string, mailboxId string, params *Ma
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "mailbox_id", runtime.ParamLocationPath, mailboxId)
+	pathParam0, err = styleParam("simple", false, "mailbox_id", runtime.ParamLocationPath, mailboxId)
 	if err != nil {
 		return nil, err
 	}
@@ -28662,7 +28662,7 @@ func NewManagedCheckoutRunReadRequest(server string, runId string, params *Manag
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "run_id", runtime.ParamLocationPath, runId)
+	pathParam0, err = styleParam("simple", false, "run_id", runtime.ParamLocationPath, runId)
 	if err != nil {
 		return nil, err
 	}
@@ -29084,7 +29084,7 @@ func NewGetPaymentRequest(server string, paymentId openapi_types.UUID, params *G
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "payment_id", runtime.ParamLocationPath, paymentId)
+	pathParam0, err = styleParam("simple", false, "payment_id", runtime.ParamLocationPath, paymentId)
 	if err != nil {
 		return nil, err
 	}
@@ -29349,7 +29349,7 @@ func NewPersonaDeleteRequest(server string, personaId string, params *PersonaDel
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
+	pathParam0, err = styleParam("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
 	if err != nil {
 		return nil, err
 	}
@@ -29409,7 +29409,7 @@ func NewPersonaGetRequest(server string, personaId string, params *PersonaGetPar
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
+	pathParam0, err = styleParam("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
 	if err != nil {
 		return nil, err
 	}
@@ -29480,7 +29480,7 @@ func NewPersonaUpdateRequestWithBody(server string, personaId string, params *Pe
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
+	pathParam0, err = styleParam("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
 	if err != nil {
 		return nil, err
 	}
@@ -29542,7 +29542,7 @@ func NewPersonaEmailsListRequest(server string, personaId string, params *Person
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
+	pathParam0, err = styleParam("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
 	if err != nil {
 		return nil, err
 	}
@@ -29672,7 +29672,7 @@ func NewPersonaSmsListRequest(server string, personaId string, params *PersonaSm
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
+	pathParam0, err = styleParam("simple", false, "persona_id", runtime.ParamLocationPath, personaId)
 	if err != nil {
 		return nil, err
 	}
@@ -30007,7 +30007,7 @@ func NewProfileDeleteRequest(server string, profileId string, params *ProfileDel
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30067,7 +30067,7 @@ func NewProfileGetRequest(server string, profileId string, params *ProfileGetPar
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30127,7 +30127,7 @@ func NewProfileCookiesGetRequest(server string, profileId string, params *Profil
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30198,7 +30198,7 @@ func NewProfileCookiesSetRequestWithBody(server string, profileId string, params
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30271,7 +30271,7 @@ func NewProfileDuplicateRequestWithBody(server string, profileId string, params 
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30333,7 +30333,7 @@ func NewProfileSessionConfigDeleteRequest(server string, profileId string, param
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30393,7 +30393,7 @@ func NewProfileSessionConfigGetRequest(server string, profileId string, params *
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30464,7 +30464,7 @@ func NewProfileSessionConfigSetRequestWithBody(server string, profileId string, 
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30537,7 +30537,7 @@ func NewProfileStateSetRequestWithBody(server string, profileId string, params *
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
+	pathParam0, err = styleParam("simple", false, "profile_id", runtime.ParamLocationPath, profileId)
 	if err != nil {
 		return nil, err
 	}
@@ -30886,7 +30886,7 @@ func NewGetSecretRequest(server string, name string, params *GetSecretParams) (*
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "name", runtime.ParamLocationPath, name)
+	pathParam0, err = styleParam("simple", false, "name", runtime.ParamLocationPath, name)
 	if err != nil {
 		return nil, err
 	}
@@ -30964,7 +30964,7 @@ func NewDeleteSecretRequest(server string, secretId string, params *DeleteSecret
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "secret_id", runtime.ParamLocationPath, secretId)
+	pathParam0, err = styleParam("simple", false, "secret_id", runtime.ParamLocationPath, secretId)
 	if err != nil {
 		return nil, err
 	}
@@ -31183,7 +31183,7 @@ func NewSessionTagLimitDeleteRequest(server string, ruleId string, params *Sessi
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "rule_id", runtime.ParamLocationPath, ruleId)
+	pathParam0, err = styleParam("simple", false, "rule_id", runtime.ParamLocationPath, ruleId)
 	if err != nil {
 		return nil, err
 	}
@@ -31254,7 +31254,7 @@ func NewSessionTagLimitUpdateRequestWithBody(server string, ruleId string, param
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "rule_id", runtime.ParamLocationPath, ruleId)
+	pathParam0, err = styleParam("simple", false, "rule_id", runtime.ParamLocationPath, ruleId)
 	if err != nil {
 		return nil, err
 	}
@@ -31537,7 +31537,7 @@ func NewSessionStatusRequest(server string, sessionId string, params *SessionSta
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -31597,7 +31597,7 @@ func NewSessionAuthReadinessRequest(server string, sessionId string, params *Ses
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -31657,7 +31657,7 @@ func NewSessionCookiesGetRequest(server string, sessionId string, params *Sessio
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -31750,7 +31750,7 @@ func NewSessionCookiesSetRequestWithBody(server string, sessionId string, params
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -31834,7 +31834,7 @@ func NewSessionDebugInfoRequest(server string, sessionId string, params *Session
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -31894,7 +31894,7 @@ func NewListSessionFilesRequest(server string, sessionId string, params *ListSes
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32008,7 +32008,7 @@ func NewUploadSessionFileRequestWithBody(server string, sessionId string, params
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32070,14 +32070,14 @@ func NewDeleteSessionFileRequest(server string, sessionId string, fileId openapi
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "file_id", runtime.ParamLocationPath, fileId)
+	pathParam1, err = styleParam("simple", false, "file_id", runtime.ParamLocationPath, fileId)
 	if err != nil {
 		return nil, err
 	}
@@ -32137,14 +32137,14 @@ func NewDownloadSessionFileRequest(server string, sessionId string, fileId opena
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "file_id", runtime.ParamLocationPath, fileId)
+	pathParam1, err = styleParam("simple", false, "file_id", runtime.ParamLocationPath, fileId)
 	if err != nil {
 		return nil, err
 	}
@@ -32204,7 +32204,7 @@ func NewSessionNetworkLogsRequest(server string, sessionId string, params *Sessi
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32302,7 +32302,7 @@ func NewSessionOffsetRequest(server string, sessionId string, params *SessionOff
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32395,7 +32395,7 @@ func NewPageActRequestWithBody(server string, sessionId string, params *PageActP
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32490,7 +32490,7 @@ func NewPageCheckRequestWithBody(server string, sessionId string, params *PageCh
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32585,7 +32585,7 @@ func NewPageChooseRequestWithBody(server string, sessionId string, params *PageC
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32680,7 +32680,7 @@ func NewPageDocumentReadRequestWithBody(server string, sessionId string, params 
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32775,7 +32775,7 @@ func NewPageExecuteRequestWithBody(server string, sessionId string, params *Page
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -32918,7 +32918,7 @@ func NewExecuteSessionFileRequestWithBody(server string, sessionId string, param
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33013,7 +33013,7 @@ func NewPageObserveRequestWithBody(server string, sessionId string, params *Page
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33108,7 +33108,7 @@ func NewPageScrapeRequestWithBody(server string, sessionId string, params *PageS
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33192,7 +33192,7 @@ func NewPageScreenshotRequest(server string, sessionId string, params *PageScree
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33274,7 +33274,7 @@ func NewSessionPauseRequest(server string, sessionId string, params *SessionPaus
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33345,7 +33345,7 @@ func NewCreatePaymentRequestWithBody(server string, sessionId string, params *Cr
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33438,7 +33438,7 @@ func NewSessionProfilePreviewRequest(server string, sessionId string, params *Se
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33531,7 +33531,7 @@ func NewSessionProfileSaveRequestWithBody(server string, sessionId string, param
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33593,7 +33593,7 @@ func NewSessionReplayRequest(server string, sessionId string, params *SessionRep
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33653,7 +33653,7 @@ func NewSessionMouseReplayRequest(server string, sessionId string, params *Sessi
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33735,7 +33735,7 @@ func NewSessionResumeRequest(server string, sessionId string, params *SessionRes
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33795,7 +33795,7 @@ func NewListSharesRequest(server string, sessionId string, params *ListSharesPar
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33866,7 +33866,7 @@ func NewCreateShareRequestWithBody(server string, sessionId string, params *Crea
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -33928,14 +33928,14 @@ func NewRevokeShareRequest(server string, sessionId string, shareId string, para
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
 
 	var pathParam1 string
 
-	pathParam1, err = runtime.StyleParamWithLocation("simple", false, "share_id", runtime.ParamLocationPath, shareId)
+	pathParam1, err = styleParam("simple", false, "share_id", runtime.ParamLocationPath, shareId)
 	if err != nil {
 		return nil, err
 	}
@@ -33995,7 +33995,7 @@ func NewSessionStepsRequest(server string, sessionId string, params *SessionStep
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -34093,7 +34093,7 @@ func NewSessionStopRequest(server string, sessionId string, params *SessionStopP
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -34207,7 +34207,7 @@ func NewGetSessionScriptRequest(server string, sessionId string, params *GetSess
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
+	pathParam0, err = styleParam("simple", false, "session_id", runtime.ParamLocationPath, sessionId)
 	if err != nil {
 		return nil, err
 	}
@@ -34736,7 +34736,7 @@ func NewVaultDeleteRequest(server string, vaultId string, params *VaultDeletePar
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
+	pathParam0, err = styleParam("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
 	if err != nil {
 		return nil, err
 	}
@@ -34796,7 +34796,7 @@ func NewVaultCredentialsListRequest(server string, vaultId string, params *Vault
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
+	pathParam0, err = styleParam("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
 	if err != nil {
 		return nil, err
 	}
@@ -34867,7 +34867,7 @@ func NewVaultUpdateRequestWithBody(server string, vaultId string, params *VaultU
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
+	pathParam0, err = styleParam("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
 	if err != nil {
 		return nil, err
 	}
@@ -34929,7 +34929,7 @@ func NewVaultCredentialsDeleteRequest(server string, vaultId string, params *Vau
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
+	pathParam0, err = styleParam("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
 	if err != nil {
 		return nil, err
 	}
@@ -35007,7 +35007,7 @@ func NewVaultCredentialsGetRequest(server string, vaultId string, params *VaultC
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
+	pathParam0, err = styleParam("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
 	if err != nil {
 		return nil, err
 	}
@@ -35096,7 +35096,7 @@ func NewVaultCredentialsAddRequestWithBody(server string, vaultId string, params
 
 	var pathParam0 string
 
-	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
+	pathParam0, err = styleParam("simple", false, "vault_id", runtime.ParamLocationPath, vaultId)
 	if err != nil {
 		return nil, err
 	}

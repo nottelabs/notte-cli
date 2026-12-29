@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -52,11 +51,17 @@ type PaymentStatus struct {
 // Payment calls the payment endpoints through the shared authenticated transport.
 // These endpoints are kept separate from the periodically regenerated client.
 func (c *NotteClient) Payment(ctx context.Context, sessionID, paymentID, key string, payload *SessionPaymentRequest) (*PaymentStatus, *http.Response, []byte, error) {
-	method, path := http.MethodGet, "/payments/"+url.PathEscape(paymentID)
-	var body []byte
-	var err error
+	segment, err := PathSegment(paymentID)
 	if payload != nil {
-		method, path = http.MethodPost, "/sessions/"+url.PathEscape(sessionID)+"/payments"
+		segment, err = PathSegment(sessionID)
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	method, path := http.MethodGet, "/payments/"+segment
+	var body []byte
+	if payload != nil {
+		method, path = http.MethodPost, "/sessions/"+segment+"/payments"
 		body, err = json.Marshal(payload)
 		if err != nil {
 			return nil, nil, nil, err
