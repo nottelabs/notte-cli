@@ -45,12 +45,12 @@ clean: ## Remove build artifacts
 # bundle/ is its own Go module (so other modules can import it), and the root
 # module's ./... does not reach into it. Targets that test or lint run it too.
 test: ## Run unit tests
-	cd bundle && go test -v -race -short ./...
+	cd bundle && GOWORK=off go test -v -race -short ./...
 	go test -v -race -short ./...
 
 test-coverage: ## Run unit tests with coverage (one report per module)
-	cd bundle && go test -v -race -short -coverprofile=coverage.out ./...
-	cd bundle && go tool cover -html=coverage.out -o coverage.html
+	cd bundle && GOWORK=off go test -v -race -short -coverprofile=coverage.out ./...
+	cd bundle && GOWORK=off go tool cover -html=coverage.out -o coverage.html
 	go test -v -race -short -coverprofile=coverage.out ./...
 	go tool cover -html=coverage.out -o coverage.html
 	@echo "Coverage reports: coverage.html, bundle/coverage.html"
@@ -76,11 +76,11 @@ test-all: test test-integration ## Run all tests (unit + integration)
 
 lint: ## Run linters
 	@golangci-lint run 2>&1 | grep -v "Failed to persist facts to cache" || true
-	cd bundle && golangci-lint run
+	cd bundle && GOWORK=off golangci-lint run
 
 lint-fix: ## Run linters and fix issues
 	golangci-lint run --fix
-	cd bundle && golangci-lint run --fix
+	cd bundle && GOWORK=off golangci-lint run --fix
 
 fmt: ## Format code
 	goimports -w .

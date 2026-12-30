@@ -1,0 +1,149 @@
+# Writing Notte functions in this repo
+
+`notte stack deploy` bundles each function into a single Python file and
+uploads it. These are the rules the runtime enforces — `notte stack check`
+verifies them locally against the runtime's own report, so you get the error
+in a second rather than after an upload.
+
+## Layout
+
+```
+functions/
+  _shared/          underscore means library, never deployed
+    http.py
+  my_function/
+    main.py         the entrypoint — must define exactly one run()
+    function.toml   its settings
+    parse.py        a helper, bundled into the artifact
+    test_main.py    a test, never bundled
+  quick.py          a single-file function
+  quick.toml        its settings
+```
+
+Import shared code with relative imports: `from .parse import clean`,
+`from .._shared.http import fetch`. They are flattened away at deploy time.
+
+## Settings
+
+A function's settings (`name`, `description`, `domain`, `instructions`,
+`cron`, `cron_variables`, `secrets`, `self_healing`) go in the settings file
+beside its code: `function.toml` inside a directory function, `<name>.toml`
+beside a single-file one. `notte stack new` writes one with every key
+commented out. Put a function's settings there, not in `notte.toml`: a function
+configured in both places is an error, and an unknown key is too.
+
+## Projects
+
+A folder under `functions/` that holds a `project.toml` is a Notte function
+project, the grouping the console shows and a GitHub link attaches to:
+
+```
+functions/
+  _shared/          shared by every project
+  scrapers/
+    project.toml    name = "Scrapers"   (description is optional)
+    report/
+      main.py
+```
+
+Function names only need to be unique within their project, so two projects
+may each have a `report`. Select one with its folder: `notte stack check
+scrapers/report`. A folder without `project.toml` is only a grouping folder.
+Import shared code from a project with one more `..`:
+`from ..._shared.http import fetch`.
+
+`notte stack deploy` puts each function in its folder's project, creating the
+project in the workspace when it has none, and moves a function whose folder
+changed. The folder is the only place a function's project is set: `project`
+in a function's settings file is an error. A function outside every project
+folder is deployed without a project, and one already in a project stays there
+unless deploy put it there.
+
+## The contract
+
+- **Exactly one top-level `run()`.** Its parameters become invocation
+  variables, and their defaults are the calling convention.
+- **`run()` must return a `BaseModel` declared in the same file.** Not a
+  `dict`, not a bare `list`, not an imported model — wrap a list in a model.
+- **Only allowlisted imports.** Run `notte stack doctor` to see the exact list
+  the runtime ships, with versions. It is not the same as the SDK's own list.
+- **No `os`.** Read environment variables with
+  `from notte_sdk.types import os`. Bare `import os` is rejected.
+- **No `sys`, `subprocess`, `pathlib`, `importlib`, `tempfile`.**
+
+## Managed-auth connectors
+
+A directory with `login.py` and `verifier.py` instead of `main.py` is a
+managed-auth connector: two functions and a catalog entry, deployed together.
+
+```
+functions/
+  _shared/contract.py     LoginResult, VerifierResult
+  opentable_restaurants/
+    login.py              def run(session_id: str) -> LoginResult
+    verifier.py           def run(session_id: str) -> VerifierResult
+    connector.toml        the catalog entry
+```
+
+- Each role defines exactly `run(session_id: str)`, annotated to return
+  `LoginResult` or `VerifierResult`, never calls `run()` at module level, and
+  annotates nothing as a bare `Any` or `object`.
+- `connector.toml` holds the template: `name`, `domain`, `category` and
+  `color` are required; `description`, `method`, `login_url`,
+  `allowed_domains`, `supports_totp`, `supports_email_2fa`,
+  `supports_sms_2fa`, `proxy_country` (default `"us"`), `requires_headful` and
+  `use_static_ip` are optional; `[login]` and `[verifier]` each need a `name`.
+  An unknown key is an error. A role's `name` and `description` reach the
+  catalog with the next change to that role's code: the API writes them only
+  with a new version of the role.
+- The catalog slug is the directory name. A slug with dashes cannot be a
+  package name, so such a connector sets `slug = "opentable-restaurants"`.
+- Never write `revision` by hand. Deploy picks the next one and records it in
+  `notte.lock.json`. The key exists for a connector adopted from elsewhere:
+  it is the revision that connector already had.
+- Connectors run on the SDK 1.10 runtime, and `notte stack check` checks them
+  against it. `notte stack deploy --dry-run` asks the API, which applies the
+  runtime's full rules and shows the field-level diff without writing.
+- Importing needs the Managed Auth Connectors organization's key for the
+  environment, for example `api_key = "${env:MANAGED_AUTH_CATALOG_API_KEY}"`
+  in its `[env.*]` block.
+
+## Test scenarios
+
+A function may carry recorded inputs, one JSON file per scenario:
+
+```
+functions/my_function/
+  main.py
+  tests/
+    search.json          {"variables": {"query": "laptop"}}
+    no-results.json      {"variables": {"query": "zzz"}, "expect_empty": true}
+```
+
+The filename is the scenario name, and `variables` is what `run()` receives.
+`notte stack check` verifies every key names a real parameter, so a typo is
+caught without calling anything.
+
+`expect_empty` is per-scenario: a function returning nothing is sometimes the
+expected outcome and sometimes the bug, and only the scenario knows which.
+
+Two things to know before adding one:
+
+- **A scenario is consent to execute.** Nothing runs them today, but they are
+  the opt-in for any gate that does. Do not add one for a function whose
+  inputs would book, send, cancel or delete anything.
+- **Only a directory function can have them.** A single-file `<name>.py` has
+  nowhere to put a `tests/` directory; promote it to a directory first.
+
+## Things the bundler rejects, and the fix
+
+| Rejected | Instead |
+|---|---|
+| `from . import parse` then `parse.clean()` | `from .parse import clean` |
+| `from .parse import *` | import the names explicitly |
+| two modules defining the same top-level name | rename one |
+| an import sharing a line with anything else | put each import on its own line |
+| a relative import inside a function body | move it to the top of the file |
+
+Aliases are preserved: `from .parse import clean as scrub` still binds
+`scrub` in the artifact.
