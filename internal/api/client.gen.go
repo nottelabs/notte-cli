@@ -723,6 +723,24 @@ const (
 	Minutes IntervalUnit = "minutes"
 )
 
+// Defines values for LaunchPresetDiscoveryStatus.
+const (
+	LaunchPresetDiscoveryStatusFailed        LaunchPresetDiscoveryStatus = "failed"
+	LaunchPresetDiscoveryStatusNoImprovement LaunchPresetDiscoveryStatus = "no_improvement"
+	LaunchPresetDiscoveryStatusQueued        LaunchPresetDiscoveryStatus = "queued"
+	LaunchPresetDiscoveryStatusRunning       LaunchPresetDiscoveryStatus = "running"
+	LaunchPresetDiscoveryStatusSucceeded     LaunchPresetDiscoveryStatus = "succeeded"
+)
+
+// Defines values for LaunchPresetDiscoveryCreatedStatus.
+const (
+	LaunchPresetDiscoveryCreatedStatusFailed        LaunchPresetDiscoveryCreatedStatus = "failed"
+	LaunchPresetDiscoveryCreatedStatusNoImprovement LaunchPresetDiscoveryCreatedStatus = "no_improvement"
+	LaunchPresetDiscoveryCreatedStatusQueued        LaunchPresetDiscoveryCreatedStatus = "queued"
+	LaunchPresetDiscoveryCreatedStatusRunning       LaunchPresetDiscoveryCreatedStatus = "running"
+	LaunchPresetDiscoveryCreatedStatusSucceeded     LaunchPresetDiscoveryCreatedStatus = "succeeded"
+)
+
 // Defines values for LlmModel.
 const (
 	AnthropicclaudeSonnet4520250929       LlmModel = "anthropic/claude-sonnet-4-5-20250929"
@@ -1681,7 +1699,7 @@ type ApiSessionStartRequest struct {
 	// Os The operating system the session's browser presents: windows, macos or android. `android` starts an Android phone session: mobile viewport, touch and Android user agent, with the viewport taken from the device. When unset, each session gets windows or macos at random among those the environment offers.
 	Os *string `json:"os,omitempty"`
 
-	// PresetId Reusable launch preset revision from POST /launch-presets/recommend. Explicit request and saved profile settings take precedence. Does not navigate or restrict the session. During the pilot, starting with a preset returns 403 in production.
+	// PresetId Reusable launch preset revision from POST /launch-presets/recommend. Explicit request and saved profile settings take precedence. Does not navigate or restrict the session.
 	PresetId *string         `json:"preset_id,omitempty"`
 	Profile  *SessionProfile `json:"profile,omitempty"`
 
@@ -3923,6 +3941,60 @@ type Interval struct {
 
 // IntervalUnit defines model for Interval.Unit.
 type IntervalUnit string
+
+// LaunchPresetDiscovery defines model for LaunchPresetDiscovery.
+type LaunchPresetDiscovery struct {
+	// CreatedAt When the discovery was started.
+	CreatedAt FlexibleTime `json:"created_at"`
+
+	// Host The hostname the discovery is for.
+	Host string `json:"host"`
+
+	// Id Discovery ID.
+	Id openapi_types.UUID `json:"id"`
+
+	// PresetId The launch preset to start sessions with (`preset_id` of a session start). Set only when the status is `succeeded`.
+	PresetId *string `json:"preset_id,omitempty"`
+
+	// Status `queued` and `running` are in progress. `succeeded` recommends a new preset, `no_improvement` found no better one to recommend, and `failed` ended without an answer: start it again to retry.
+	Status LaunchPresetDiscoveryStatus `json:"status"`
+
+	// Step Where a discovery in progress is, or why one failed. For display only: the values can change.
+	Step *string `json:"step,omitempty"`
+
+	// Summary A short text about the discovery, for people. For display only: the wording can change.
+	Summary *string `json:"summary,omitempty"`
+
+	// Task The task the discovery was started with.
+	Task *string `json:"task,omitempty"`
+
+	// UpdatedAt When the discovery last changed.
+	UpdatedAt FlexibleTime `json:"updated_at"`
+}
+
+// LaunchPresetDiscoveryStatus `queued` and `running` are in progress. `succeeded` recommends a new preset, `no_improvement` found no better one to recommend, and `failed` ended without an answer: start it again to retry.
+type LaunchPresetDiscoveryStatus string
+
+// LaunchPresetDiscoveryCreated defines model for LaunchPresetDiscoveryCreated.
+type LaunchPresetDiscoveryCreated struct {
+	// Id Discovery ID.
+	Id openapi_types.UUID `json:"id"`
+
+	// Status `queued` for a new discovery; the current status when an existing one is returned.
+	Status LaunchPresetDiscoveryCreatedStatus `json:"status"`
+}
+
+// LaunchPresetDiscoveryCreatedStatus `queued` for a new discovery; the current status when an existing one is returned.
+type LaunchPresetDiscoveryCreatedStatus string
+
+// LaunchPresetDiscoveryRequest defines model for LaunchPresetDiscoveryRequest.
+type LaunchPresetDiscoveryRequest struct {
+	// Domain Exact hostname, without a URL scheme, port, or path.
+	Domain string `json:"domain"`
+
+	// Task What you will do on the site, in a sentence or two (at most 500 characters), so that the test sessions try it too. Leave it out to test opening the site only.
+	Task *string `json:"task,omitempty"`
+}
 
 // LaunchPresetRecommendation defines model for LaunchPresetRecommendation.
 type LaunchPresetRecommendation struct {
@@ -7331,6 +7403,26 @@ type FunctionSchedulesUpdateParams struct {
 	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
 }
 
+// ListLaunchPresetDiscoveriesParams defines parameters for ListLaunchPresetDiscoveries.
+type ListLaunchPresetDiscoveriesParams struct {
+	// Limit Most discoveries to return.
+	Limit               *int    `form:"limit,omitempty" json:"limit,omitempty"`
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// CreateLaunchPresetDiscoveryParams defines parameters for CreateLaunchPresetDiscovery.
+type CreateLaunchPresetDiscoveryParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
+// GetLaunchPresetDiscoveryParams defines parameters for GetLaunchPresetDiscovery.
+type GetLaunchPresetDiscoveryParams struct {
+	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
+	XNotteSdkVersion    *string `json:"x-notte-sdk-version,omitempty"`
+}
+
 // RecommendLaunchPresetParams defines parameters for RecommendLaunchPreset.
 type RecommendLaunchPresetParams struct {
 	XNotteRequestOrigin *string `json:"x-notte-request-origin,omitempty"`
@@ -8145,6 +8237,9 @@ type FunctionSchedulesAddJSONRequestBody = FunctionScheduleCreateRequest
 
 // FunctionSchedulesUpdateJSONRequestBody defines body for FunctionSchedulesUpdate for application/json ContentType.
 type FunctionSchedulesUpdateJSONRequestBody = FunctionScheduleCreateRequest
+
+// CreateLaunchPresetDiscoveryJSONRequestBody defines body for CreateLaunchPresetDiscovery for application/json ContentType.
+type CreateLaunchPresetDiscoveryJSONRequestBody = LaunchPresetDiscoveryRequest
 
 // RecommendLaunchPresetJSONRequestBody defines body for RecommendLaunchPreset for application/json ContentType.
 type RecommendLaunchPresetJSONRequestBody = LaunchPresetRecommendationRequest
@@ -17984,6 +18079,17 @@ type ClientInterface interface {
 	// HealthCheck request
 	HealthCheck(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListLaunchPresetDiscoveries request
+	ListLaunchPresetDiscoveries(ctx context.Context, params *ListLaunchPresetDiscoveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// CreateLaunchPresetDiscoveryWithBody request with any body
+	CreateLaunchPresetDiscoveryWithBody(ctx context.Context, params *CreateLaunchPresetDiscoveryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	CreateLaunchPresetDiscovery(ctx context.Context, params *CreateLaunchPresetDiscoveryParams, body CreateLaunchPresetDiscoveryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetLaunchPresetDiscovery request
+	GetLaunchPresetDiscovery(ctx context.Context, discoveryId openapi_types.UUID, params *GetLaunchPresetDiscoveryParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// RecommendLaunchPresetWithBody request with any body
 	RecommendLaunchPresetWithBody(ctx context.Context, params *RecommendLaunchPresetParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -19407,6 +19513,54 @@ func (c *Client) FunctionSchedulesUpdate(ctx context.Context, functionId string,
 
 func (c *Client) HealthCheck(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewHealthCheckRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListLaunchPresetDiscoveries(ctx context.Context, params *ListLaunchPresetDiscoveriesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListLaunchPresetDiscoveriesRequest(c.Server, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateLaunchPresetDiscoveryWithBody(ctx context.Context, params *CreateLaunchPresetDiscoveryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLaunchPresetDiscoveryRequestWithBody(c.Server, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) CreateLaunchPresetDiscovery(ctx context.Context, params *CreateLaunchPresetDiscoveryParams, body CreateLaunchPresetDiscoveryJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewCreateLaunchPresetDiscoveryRequest(c.Server, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetLaunchPresetDiscovery(ctx context.Context, discoveryId openapi_types.UUID, params *GetLaunchPresetDiscoveryParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetLaunchPresetDiscoveryRequest(c.Server, discoveryId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -27801,6 +27955,207 @@ func NewHealthCheckRequest(server string) (*http.Request, error) {
 	return req, nil
 }
 
+// NewListLaunchPresetDiscoveriesRequest generates requests for ListLaunchPresetDiscoveries
+func NewListLaunchPresetDiscoveriesRequest(server string, params *ListLaunchPresetDiscoveriesParams) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/launch-presets/discoveries")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if params.Limit != nil {
+
+			if queryFrag, err := runtime.StyleParamWithLocation("form", true, "limit", runtime.ParamLocationQuery, *params.Limit); err != nil {
+				return nil, err
+			} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+				return nil, err
+			} else {
+				for k, v := range parsed {
+					for _, v2 := range v {
+						queryValues.Add(k, v2)
+					}
+				}
+			}
+
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewCreateLaunchPresetDiscoveryRequest calls the generic CreateLaunchPresetDiscovery builder with application/json body
+func NewCreateLaunchPresetDiscoveryRequest(server string, params *CreateLaunchPresetDiscoveryParams, body CreateLaunchPresetDiscoveryJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewCreateLaunchPresetDiscoveryRequestWithBody(server, params, "application/json", bodyReader)
+}
+
+// NewCreateLaunchPresetDiscoveryRequestWithBody generates requests for CreateLaunchPresetDiscovery with any type of body
+func NewCreateLaunchPresetDiscoveryRequestWithBody(server string, params *CreateLaunchPresetDiscoveryParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/launch-presets/discoveries")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetLaunchPresetDiscoveryRequest generates requests for GetLaunchPresetDiscovery
+func NewGetLaunchPresetDiscoveryRequest(server string, discoveryId openapi_types.UUID, params *GetLaunchPresetDiscoveryParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithLocation("simple", false, "discovery_id", runtime.ParamLocationPath, discoveryId)
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/launch-presets/discoveries/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.XNotteRequestOrigin != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithLocation("simple", false, "x-notte-request-origin", runtime.ParamLocationHeader, *params.XNotteRequestOrigin)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-request-origin", headerParam0)
+		}
+
+		if params.XNotteSdkVersion != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithLocation("simple", false, "x-notte-sdk-version", runtime.ParamLocationHeader, *params.XNotteSdkVersion)
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("x-notte-sdk-version", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
 // NewRecommendLaunchPresetRequest calls the generic RecommendLaunchPreset builder with application/json body
 func NewRecommendLaunchPresetRequest(server string, params *RecommendLaunchPresetParams, body RecommendLaunchPresetJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
@@ -35441,6 +35796,17 @@ type ClientWithResponsesInterface interface {
 	// HealthCheckWithResponse request
 	HealthCheckWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*HealthCheckResult, error)
 
+	// ListLaunchPresetDiscoveriesWithResponse request
+	ListLaunchPresetDiscoveriesWithResponse(ctx context.Context, params *ListLaunchPresetDiscoveriesParams, reqEditors ...RequestEditorFn) (*ListLaunchPresetDiscoveriesResult, error)
+
+	// CreateLaunchPresetDiscoveryWithBodyWithResponse request with any body
+	CreateLaunchPresetDiscoveryWithBodyWithResponse(ctx context.Context, params *CreateLaunchPresetDiscoveryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLaunchPresetDiscoveryResult, error)
+
+	CreateLaunchPresetDiscoveryWithResponse(ctx context.Context, params *CreateLaunchPresetDiscoveryParams, body CreateLaunchPresetDiscoveryJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLaunchPresetDiscoveryResult, error)
+
+	// GetLaunchPresetDiscoveryWithResponse request
+	GetLaunchPresetDiscoveryWithResponse(ctx context.Context, discoveryId openapi_types.UUID, params *GetLaunchPresetDiscoveryParams, reqEditors ...RequestEditorFn) (*GetLaunchPresetDiscoveryResult, error)
+
 	// RecommendLaunchPresetWithBodyWithResponse request with any body
 	RecommendLaunchPresetWithBodyWithResponse(ctx context.Context, params *RecommendLaunchPresetParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*RecommendLaunchPresetResult, error)
 
@@ -37360,6 +37726,75 @@ func (r HealthCheckResult) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r HealthCheckResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ListLaunchPresetDiscoveriesResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *[]LaunchPresetDiscovery
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r ListLaunchPresetDiscoveriesResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListLaunchPresetDiscoveriesResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type CreateLaunchPresetDiscoveryResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON202      *LaunchPresetDiscoveryCreated
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r CreateLaunchPresetDiscoveryResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r CreateLaunchPresetDiscoveryResult) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetLaunchPresetDiscoveryResult struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *LaunchPresetDiscovery
+	JSON422      *HTTPValidationError
+}
+
+// Status returns HTTPResponse.Status
+func (r GetLaunchPresetDiscoveryResult) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetLaunchPresetDiscoveryResult) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -40351,6 +40786,41 @@ func (c *ClientWithResponses) HealthCheckWithResponse(ctx context.Context, reqEd
 		return nil, err
 	}
 	return ParseHealthCheckResult(rsp)
+}
+
+// ListLaunchPresetDiscoveriesWithResponse request returning *ListLaunchPresetDiscoveriesResult
+func (c *ClientWithResponses) ListLaunchPresetDiscoveriesWithResponse(ctx context.Context, params *ListLaunchPresetDiscoveriesParams, reqEditors ...RequestEditorFn) (*ListLaunchPresetDiscoveriesResult, error) {
+	rsp, err := c.ListLaunchPresetDiscoveries(ctx, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListLaunchPresetDiscoveriesResult(rsp)
+}
+
+// CreateLaunchPresetDiscoveryWithBodyWithResponse request with arbitrary body returning *CreateLaunchPresetDiscoveryResult
+func (c *ClientWithResponses) CreateLaunchPresetDiscoveryWithBodyWithResponse(ctx context.Context, params *CreateLaunchPresetDiscoveryParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*CreateLaunchPresetDiscoveryResult, error) {
+	rsp, err := c.CreateLaunchPresetDiscoveryWithBody(ctx, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLaunchPresetDiscoveryResult(rsp)
+}
+
+func (c *ClientWithResponses) CreateLaunchPresetDiscoveryWithResponse(ctx context.Context, params *CreateLaunchPresetDiscoveryParams, body CreateLaunchPresetDiscoveryJSONRequestBody, reqEditors ...RequestEditorFn) (*CreateLaunchPresetDiscoveryResult, error) {
+	rsp, err := c.CreateLaunchPresetDiscovery(ctx, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseCreateLaunchPresetDiscoveryResult(rsp)
+}
+
+// GetLaunchPresetDiscoveryWithResponse request returning *GetLaunchPresetDiscoveryResult
+func (c *ClientWithResponses) GetLaunchPresetDiscoveryWithResponse(ctx context.Context, discoveryId openapi_types.UUID, params *GetLaunchPresetDiscoveryParams, reqEditors ...RequestEditorFn) (*GetLaunchPresetDiscoveryResult, error) {
+	rsp, err := c.GetLaunchPresetDiscovery(ctx, discoveryId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetLaunchPresetDiscoveryResult(rsp)
 }
 
 // RecommendLaunchPresetWithBodyWithResponse request with arbitrary body returning *RecommendLaunchPresetResult
@@ -43731,6 +44201,105 @@ func ParseHealthCheckResult(rsp *http.Response) (*HealthCheckResult, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListLaunchPresetDiscoveriesResult parses an HTTP response from a ListLaunchPresetDiscoveriesWithResponse call
+func ParseListLaunchPresetDiscoveriesResult(rsp *http.Response) (*ListLaunchPresetDiscoveriesResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListLaunchPresetDiscoveriesResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest []LaunchPresetDiscovery
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseCreateLaunchPresetDiscoveryResult parses an HTTP response from a CreateLaunchPresetDiscoveryWithResponse call
+func ParseCreateLaunchPresetDiscoveryResult(rsp *http.Response) (*CreateLaunchPresetDiscoveryResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &CreateLaunchPresetDiscoveryResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 202:
+		var dest LaunchPresetDiscoveryCreated
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON202 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetLaunchPresetDiscoveryResult parses an HTTP response from a GetLaunchPresetDiscoveryWithResponse call
+func ParseGetLaunchPresetDiscoveryResult(rsp *http.Response) (*GetLaunchPresetDiscoveryResult, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetLaunchPresetDiscoveryResult{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest LaunchPresetDiscovery
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 422:
+		var dest HTTPValidationError
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON422 = &dest
 
 	}
 
