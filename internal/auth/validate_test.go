@@ -5,11 +5,13 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/config"
+	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 )
 
 // The retries the client does by default are correct in production and pure
@@ -98,6 +100,27 @@ func TestValidateAPIKeyRejectsBadKey(t *testing.T) {
 		if !errors.Is(err, ErrInvalidAPIKey) {
 			t.Errorf("status %d: ValidateAPIKey() = %v, want ErrInvalidAPIKey", status, err)
 		}
+	}
+}
+
+func TestValidateAPIKeyKeepsTheAPIReason(t *testing.T) {
+	// The bug this covers: every 401 and 403 became "the API rejected this
+	// key", so an account the API refused (suspended, another region) read as
+	// a bad key, and the API's next step was lost.
+	const detail = "This account is suspended. Open https://console.example.test/flagged for next steps."
+	stub := newAPIStub(t, http.StatusForbidden, `{"detail":"`+detail+`","code":"account_suspended"}`)
+	t.Setenv(config.EnvAPIURL, stub.server.URL)
+
+	err := ValidateAPIKey(context.Background(), "sk-notte-test", noRetry())
+	if !errors.Is(err, ErrInvalidAPIKey) {
+		t.Fatalf("ValidateAPIKey() = %v, want ErrInvalidAPIKey", err)
+	}
+	var authErr *apierrors.AuthError
+	if !errors.As(err, &authErr) || authErr.StatusCode != http.StatusForbidden {
+		t.Fatalf("ValidateAPIKey() = %v, want a 403 AuthError", err)
+	}
+	if !strings.Contains(err.Error(), detail) {
+		t.Errorf("ValidateAPIKey() = %q, want the API's message %q", err, detail)
 	}
 }
 

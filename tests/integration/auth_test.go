@@ -34,6 +34,25 @@ func TestAuth_APIRejectsInvalidKey(t *testing.T) {
 	t.Logf("invalid key correctly rejected: %s", output)
 }
 
+// TestAuth_LoginShowsTheAPIReason covers `login --with-token` with a key the
+// API refuses: the error has to carry the API's own answer, not only "the API
+// rejected this key". A 403 for a suspended account or a key from another
+// region names its next step there, and a new key would not help.
+func TestAuth_LoginShowsTheAPIReason(t *testing.T) {
+	result := runCLIWithStdin(t, "sk-notte-not-a-real-key-000000000000\n", "login", "--with-token")
+	requireFailure(t, result)
+
+	output := result.Stderr + result.Stdout
+	if !containsString(output, "API key not accepted") {
+		t.Fatalf("expected the login refusal, got: %s", output)
+	}
+	// The API's answer is parsed into an authentication error with its
+	// message; the bare sentinel stops at "the API rejected this key".
+	if !containsString(output, "authentication error: invalid - ") {
+		t.Errorf("expected the API's reason in the login error, got: %s", output)
+	}
+}
+
 // TestAuth_ValidKeyIsAccepted is the other half: the same endpoint answers a
 // real key, so validation does not reject keys that are fine.
 func TestAuth_ValidKeyIsAccepted(t *testing.T) {

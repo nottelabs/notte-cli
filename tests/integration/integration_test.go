@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"strings"
@@ -35,8 +36,19 @@ func runCLI(t *testing.T, args ...string) CLIResult {
 	return runCLIWithTimeout(t, 60*time.Second, args...)
 }
 
+// runCLIWithStdin executes the notte CLI with stdin as its standard input
+func runCLIWithStdin(t *testing.T, stdin string, args ...string) CLIResult {
+	t.Helper()
+	return runCLIInput(t, 60*time.Second, strings.NewReader(stdin), args...)
+}
+
 // runCLIWithTimeout executes the notte CLI with a custom timeout
 func runCLIWithTimeout(t *testing.T, timeout time.Duration, args ...string) CLIResult {
+	t.Helper()
+	return runCLIInput(t, timeout, nil, args...)
+}
+
+func runCLIInput(t *testing.T, timeout time.Duration, stdin io.Reader, args ...string) CLIResult {
 	t.Helper()
 
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
@@ -57,6 +69,7 @@ func runCLIWithTimeout(t *testing.T, timeout time.Duration, args ...string) CLIR
 	}
 
 	var stdout, stderr bytes.Buffer
+	cmd.Stdin = stdin
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
 

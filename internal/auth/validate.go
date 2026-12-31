@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 )
 
 // ErrInvalidAPIKey means the API answered and rejected the key, as opposed to
@@ -50,7 +51,9 @@ func ValidateAPIKey(ctx context.Context, apiKey string, opts ...api.NotteClientO
 	case http.StatusOK:
 		return nil
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return ErrInvalidAPIKey
+		// Keep the API's reason: a 403 can mean the account is suspended or
+		// the key belongs to another region, which a new key does not fix.
+		return fmt.Errorf("%w: %w", ErrInvalidAPIKey, apierrors.ParseAPIError(resp.HTTPResponse, resp.Body))
 	default:
 		return fmt.Errorf("API error: %s", resp.Status())
 	}
