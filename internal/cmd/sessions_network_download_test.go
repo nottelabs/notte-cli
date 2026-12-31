@@ -176,12 +176,11 @@ func TestNetworkDownloadWritesNewFiles(t *testing.T) {
 
 // directFileWriters lists the functions in this package that create or
 // truncate a file themselves rather than through saveDownload (a name the
-// server chose) or writePrivateTempFile (a new private temp file), with why
-// that is safe. Each writes a path the user typed or one the CLI fixes.
+// server chose), writeFileReplacing (a path the user typed, which may be a
+// planted symlink) or writePrivateTempFile (a new private temp file), with
+// why that is safe. Each writes a path the CLI fixes.
 var directFileWriters = map[string]string{
 	"setCurrentFunction": "fixed state file in the CLI's own config directory",
-	"runSessionReplay":   "path the user typed with --path",
-	"runPageScreenshot":  "path the user typed",
 	"installSkillsTool":  "fixed files embedded in the CLI, in the CLI's own cache directory",
 }
 

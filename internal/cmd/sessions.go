@@ -1818,7 +1818,7 @@ func runSessionReplay(cmd *cobra.Command, args []string) error {
 	if outputPath == "" {
 		outputPath, err = writePrivateTempFile("notte-replay-*.mp4", videoData)
 	} else {
-		err = os.WriteFile(outputPath, videoData, 0o644)
+		err = writeFileReplacing(outputPath, videoData)
 	}
 	if err != nil {
 		return fmt.Errorf("failed to write replay video: %w", err)
