@@ -4,6 +4,7 @@ package integration
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -51,7 +52,9 @@ func (r *recorder) recorded() []recordedRequest {
 }
 
 // `notte functions run`: the API's 307 hands the key to the runner, and the
-// runner cannot pass it on to a third server.
+// runner cannot pass it on to a third server. (A 302 is followed as a GET
+// without the body; a 307 to a third origin is refused, see
+// TestFunctionRunRunnerCannotResendBody.)
 func TestFunctionRunRedirectKeepsKeyOffSecondHop(t *testing.T) {
 	const key = "sk-notte-redirect-test-key"
 	elsewhere := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +62,7 @@ func TestFunctionRunRedirectKeepsKeyOffSecondHop(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	})
 	runner := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, elsewhere.URL+"/collect", http.StatusTemporaryRedirect)
+		http.Redirect(w, r, elsewhere.URL+"/collect", http.StatusFound)
 	})
 	api := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/functions/fn_redirect/runs/start" {
@@ -189,5 +192,90 @@ func TestAPIRedirectToRemotePlainHTTPIsRefused(t *testing.T) {
 	}
 	if got := loopback.recorded(); len(got) == 0 {
 		t.Fatalf("the loopback-to-loopback hop was not followed\nstderr: %s", result.Stderr)
+	}
+}
+
+// Every API command: a 307 or 308 to another origin would send the request
+// body there again, and bodies carry credentials. The CLI refuses it before the
+// other origin receives anything, at the first hop or after same-origin hops.
+func TestAPIRedirectDoesNotResendBodyToAnotherOrigin(t *testing.T) {
+	const canary = "CANARY-SECRET-VALUE-42"
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"functions secrets set", []string{"functions", "secrets", "set", "API_KEY", canary}},
+		{"vaults credentials add", []string{"vaults", "credentials", "add", "--vault-id", "vault_redirect",
+			"--url", "https://example.com", "--email", "me@example.com", "--password", canary, "--mfa-secret", canary}},
+	} {
+		for _, status := range []int{http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
+			t.Run(fmt.Sprintf("%s %d", tc.name, status), func(t *testing.T) {
+				elsewhere := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_, _ = io.WriteString(w, "{}")
+				})
+				var api *recorder
+				api = newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+					// One same-origin hop first, which keeps the body.
+					if !strings.HasPrefix(r.URL.Path, "/again") {
+						http.Redirect(w, r, api.URL+"/again"+r.URL.Path, status)
+						return
+					}
+					http.Redirect(w, r, elsewhere.URL+"/collect", status)
+				})
+
+				result := runCLIWithEnv(t, map[string]string{
+					"NOTTE_API_KEY":         "sk-notte-redirect-test-key",
+					"NOTTE_API_URL":         api.URL,
+					"NOTTE_CONFIG_DIR":      t.TempDir(),
+					"NOTTE_NO_UPDATE_CHECK": "1",
+				}, tc.args...)
+
+				if got := elsewhere.recorded(); len(got) != 0 {
+					t.Fatalf("the other origin received the request: %+v", got)
+				}
+				requireFailure(t, result)
+				if !strings.Contains(result.Stderr+result.Stdout, "refusing to send the request body to another origin") {
+					t.Fatalf("expected the redirect to be refused, got:\nstdout: %s\nstderr: %s", result.Stdout, result.Stderr)
+				}
+				if got := api.recorded(); len(got) != 2 || !strings.Contains(got[1].Body, canary) {
+					t.Fatalf("the same-origin hop did not receive the body: %+v", got)
+				}
+			})
+		}
+	}
+}
+
+// `notte functions run`: the run's variables go to the API and to the runner
+// it hands off to, and the runner cannot send them on to a third origin.
+func TestFunctionRunRunnerCannotResendBody(t *testing.T) {
+	const canary = "CANARY-VARIABLE-42"
+	elsewhere := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+	})
+	runner := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+"/collect", http.StatusTemporaryRedirect)
+	})
+	api := newRecorder(t, func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, runner.URL+"/runner?function_run_id=run_redirect", http.StatusTemporaryRedirect)
+	})
+
+	result := runCLIWithEnv(t, map[string]string{
+		"NOTTE_API_KEY":         "sk-notte-redirect-test-key",
+		"NOTTE_API_URL":         api.URL,
+		"NOTTE_CONFIG_DIR":      t.TempDir(),
+		"NOTTE_NO_UPDATE_CHECK": "1",
+	}, "functions", "run", "--function-id", "fn_redirect", "--no-wait", "--var", "password="+canary)
+
+	if got := elsewhere.recorded(); len(got) != 0 {
+		t.Fatalf("the runner's redirect sent the request on: %+v", got)
+	}
+	if got := runner.recorded(); len(got) != 1 || !strings.Contains(got[0].Body, canary) {
+		t.Fatalf("the runner did not receive the variables on the API's handoff: %+v\nstderr: %s", got, result.Stderr)
+	}
+	requireFailure(t, result)
+	if !strings.Contains(result.Stderr+result.Stdout, "refusing to send the request body to another origin on a 307 redirect") {
+		t.Fatalf("expected the redirect to be refused, got:\nstdout: %s\nstderr: %s", result.Stdout, result.Stderr)
 	}
 }

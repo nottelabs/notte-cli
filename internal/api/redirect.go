@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // MaxRedirects is how many redirects a request follows before it fails.
@@ -39,11 +40,56 @@ func RedirectRefusal(from, to *url.URL) error {
 	return nil
 }
 
-// CheckRedirect is the API client's http.Client.CheckRedirect: it applies
-// RedirectRefusal to every hop and stops after MaxRedirects.
-func CheckRedirect(req *http.Request, via []*http.Request) error {
+// SameOrigin reports whether a and b have the same scheme and authority
+// (host and port as written).
+func SameOrigin(a, b *url.URL) bool {
+	return strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+}
+
+// RedirectSendsBody reports whether net/http sends the original request's body
+// again on this redirect. It does on a 307 or 308; a 301, 302 or 303 turns a
+// POST into a GET without a body.
+func RedirectSendsBody(req *http.Request) bool {
+	return req.Body != nil && req.Body != http.NoBody
+}
+
+// BodyRedirectRefusal returns an error when a redirect would send the
+// request's body to an origin other than the ones listed. Request bodies carry
+// credentials (function secrets, vault passwords, proxy OAuth secrets,
+// cookies, payment details), and the headers net/http drops on another origin
+// do not cover them.
+func BodyRedirectRefusal(req *http.Request, allowed ...*url.URL) error {
+	if !RedirectSendsBody(req) {
+		return nil
+	}
+	for _, origin := range allowed {
+		if SameOrigin(origin, req.URL) {
+			return nil
+		}
+	}
+	status := 0
+	if req.Response != nil {
+		status = req.Response.StatusCode
+	}
+	return fmt.Errorf("refusing to send the request body to another origin on a %d redirect: %s://%s", status, req.URL.Scheme, req.URL.Host)
+}
+
+// CheckRedirectURL applies the redirect limit and RedirectRefusal against the
+// hop that answered. It does not check the body; callers that allow a body to
+// another origin (the function run handoff) apply their own body rule.
+func CheckRedirectURL(req *http.Request, via []*http.Request) error {
 	if len(via) >= MaxRedirects {
 		return fmt.Errorf("stopped after %d redirects", MaxRedirects)
 	}
 	return RedirectRefusal(via[len(via)-1].URL, req.URL)
+}
+
+// CheckRedirect is the API client's http.Client.CheckRedirect: CheckRedirectURL
+// for every hop, and a request body never follows a redirect to an origin
+// other than the one the request was first sent to.
+func CheckRedirect(req *http.Request, via []*http.Request) error {
+	if err := CheckRedirectURL(req, via); err != nil {
+		return err
+	}
+	return BodyRedirectRefusal(req, via[0].URL)
 }

@@ -356,20 +356,56 @@ func startRedirectTest(t *testing.T, status int, hops ...string) ([]string, erro
 	return append([]string(nil), keys...), runErr
 }
 
-// The API hands the key to the runner, and the runner cannot pass it on.
+// The API hands the key to the runner, and the runner cannot pass it on: a
+// 307 to a third origin would send the run's variables there, so it is refused.
 func TestFunctionRun_RedirectChainDropsKeyAfterHandoff(t *testing.T) {
 	keys, err := startRedirectTest(t, http.StatusTemporaryRedirect,
 		"http://{0}/runner?function_run_id=run_123",
 		"http://{1}/elsewhere",
 	)
-	if err != nil {
-		t.Fatal(err)
+	if err == nil || !strings.Contains(err.Error(), "refusing to send the request body to another origin on a 307 redirect") {
+		t.Fatalf("the runner's 307 to another origin was not refused: %v", err)
 	}
 	if keys[0] != "test-key" {
 		t.Errorf("runner did not receive the key on the handoff: %q", keys[0])
 	}
 	if keys[1] != "" {
 		t.Errorf("second hop received the API key: %q", keys[1])
+	}
+}
+
+// The start body holds the run's variables. It goes to the API's origin and to
+// the runner the API handed off to, never to another origin, at any hop.
+func TestCheckStartRedirect_BodyStaysWithAPIAndRunner(t *testing.T) {
+	newReq := func(raw string, status int, response *http.Request) *http.Request {
+		req, _ := http.NewRequest(http.MethodPost, raw, strings.NewReader(`{"variables":{"password":"x"}}`))
+		req.Response = &http.Response{StatusCode: status, Request: response}
+		return req
+	}
+	api, _ := http.NewRequest(http.MethodPost, "https://api.notte.cc/functions/fn/runs/start", nil)
+	handoff := newReq("https://runner.example.com/run", 307, api)
+	sameOriginAPI := newReq("https://api.notte.cc/functions/fn/runs/start2", 307, api)
+	for _, tc := range []struct {
+		name     string
+		status   int
+		location string
+		via      []*http.Request
+		refused  bool
+	}{
+		{"handoff to the runner", 307, "https://runner.example.com/run", []*http.Request{api}, false},
+		{"runner to its own origin", 307, "https://runner.example.com/again", []*http.Request{api, handoff}, false},
+		{"runner back to the API", 308, "https://api.notte.cc/x", []*http.Request{api, handoff}, false},
+		{"runner to a third origin", 307, "https://collect.example.net/x", []*http.Request{api, handoff}, true},
+		{"runner to a third origin, 308", 308, "https://collect.example.net/x", []*http.Request{api, handoff}, true},
+		{"runner to its host on another port", 307, "https://runner.example.com:8443/x", []*http.Request{api, handoff}, true},
+		{"API path, then another origin", 307, "https://collect.example.net/x", []*http.Request{api, sameOriginAPI}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkStartRedirect(newReq(tc.location, tc.status, nil), tc.via)
+			if (err != nil) != tc.refused {
+				t.Fatalf("refused = %v (%v), want %v", err != nil, err, tc.refused)
+			}
+		})
 	}
 }
 
