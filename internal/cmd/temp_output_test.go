@@ -196,3 +196,22 @@ func checkPrivateFile(t *testing.T, path, want string) {
 		t.Fatalf("content = %q, want %q", got, want)
 	}
 }
+
+// A file the user may write but not make private (another user's) is refused
+// and keeps its content: it is emptied only after the mode change.
+func TestWritePrivateFileKeepsAFileItCannotMakePrivate(t *testing.T) {
+	target := filepath.Join(t.TempDir(), "replay.mp4")
+	if err := os.WriteFile(target, []byte("old replay"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	orig := chmodPrivate
+	chmodPrivate = func(*os.File) error { return os.ErrPermission }
+	t.Cleanup(func() { chmodPrivate = orig })
+
+	if err := writePrivateFile(target, []byte("new")); err == nil {
+		t.Fatal("expected an error")
+	}
+	if got, _ := os.ReadFile(target); string(got) != "old replay" {
+		t.Fatalf("content = %q, want the old replay", got)
+	}
+}
