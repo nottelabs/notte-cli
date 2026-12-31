@@ -93,3 +93,58 @@ func TestDefaultScreenshotAndReplayArePrivateTempFiles(t *testing.T) {
 		requirePrivateTempOutput(t, result, tmp, victim)
 	})
 }
+
+// With --path, the name the user chose may already exist in a folder someone
+// else prepared (a cloned repository, a shared job folder) as a symlink to a
+// file elsewhere. Both commands replace the symlink with a new private file
+// instead of writing to the file it points to.
+func TestScreenshotAndReplayPathReplaceASymlink(t *testing.T) {
+	sessionID := startTestSession(t)
+	defer cleanupSession(t, sessionID)
+
+	result := runCLIWithTimeout(t, 120*time.Second, "page", "goto", "https://example.com", "--session-id", sessionID)
+	requireSuccess(t, result)
+
+	t.Run("page screenshot", func(t *testing.T) {
+		dir := t.TempDir()
+		victim := plantSymlink(t, dir, "shot.jpg")
+		result := runCLI(t, "page", "screenshot", "--session-id", sessionID, "--path", filepath.Join(dir, "shot.jpg"))
+		requireReplacedOutput(t, result, filepath.Join(dir, "shot.jpg"), victim)
+	})
+
+	// The replay is only available once the session has stopped.
+	result = runCLI(t, "sessions", "stop", "--session-id", sessionID)
+	requireSuccess(t, result)
+	time.Sleep(10 * time.Second)
+
+	t.Run("sessions replay", func(t *testing.T) {
+		dir := t.TempDir()
+		victim := plantSymlink(t, dir, "replay.mp4")
+		result := runCLIWithTimeout(t, 120*time.Second,
+			"sessions", "replay", "--session-id", sessionID, "--path", filepath.Join(dir, "replay.mp4"))
+		requireReplacedOutput(t, result, filepath.Join(dir, "replay.mp4"), victim)
+	})
+}
+
+// requireReplacedOutput checks the command saved a new, non-empty, owner-only
+// regular file at path, where the symlink was, and left its target unchanged.
+func requireReplacedOutput(t *testing.T, result CLIResult, path, victim string) {
+	t.Helper()
+	requireSuccess(t, result)
+	if got, _ := os.ReadFile(victim); string(got) != "victim" {
+		t.Fatalf("the symlink was followed; its target now holds %d bytes", len(got))
+	}
+	info, err := os.Lstat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.Mode().IsRegular() {
+		t.Fatalf("output %q is not a regular file: %v", path, info.Mode())
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("output mode = %v, want 0600", info.Mode().Perm())
+	}
+	if info.Size() == 0 {
+		t.Fatalf("output %q is empty", path)
+	}
+}
