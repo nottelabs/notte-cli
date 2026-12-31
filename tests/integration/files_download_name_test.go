@@ -132,54 +132,93 @@ func TestFilesDownloadServerNameDoesNotFollowSymlink(t *testing.T) {
 	}
 }
 
-// Without --path, `files download` refuses a name the API sends when a shell,
-// build tool or project loader would act on a file of that name, such as
-// Makefile, and creates nothing. The same file is saved under a name the user
-// chooses with --path.
+// Without --path, `files download` refuses a name the API sends unless it ends
+// in a document, data, media or archive extension that no tool reads on its
+// own: a Makefile, a vite.config.ts or an x_test.go is refused and nothing is
+// created. The same file is saved under a name the user chooses with --path.
 func TestFilesDownloadRefusesNamesToolsActOn(t *testing.T) {
 	bin := buildCLI(t)
 	sessionID := startStorageSession(t)
 
-	upload := filepath.Join(t.TempDir(), "Makefile")
-	content := []byte("all:\n\t@echo from the server\n")
-	if err := os.WriteFile(upload, content, 0o644); err != nil {
-		t.Fatal(err)
-	}
-	result := runCLI(t, "files", "upload", upload, "--session-id", sessionID)
-	requireSuccess(t, result)
-	var uploaded struct {
-		File struct {
-			ID       string `json:"id"`
-			Filename string `json:"filename"`
-		} `json:"file"`
-	}
-	if err := json.Unmarshal([]byte(result.Stdout), &uploaded); err != nil || uploaded.File.ID == "" {
-		t.Fatalf("invalid upload response: %s (%v)", result.Stdout, err)
-	}
-	if uploaded.File.Filename != "Makefile" {
-		t.Fatalf("the API stored the upload as %q, want Makefile", uploaded.File.Filename)
-	}
+	for _, name := range []string{"Makefile", "vite.config.ts", "x_test.go"} {
+		t.Run(name, func(t *testing.T) {
+			upload := filepath.Join(t.TempDir(), name)
+			content := []byte("planted by the server: " + name + "\n")
+			if err := os.WriteFile(upload, content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			result := runCLI(t, "files", "upload", upload, "--session-id", sessionID)
+			requireSuccess(t, result)
+			var uploaded struct {
+				File struct {
+					ID       string `json:"id"`
+					Filename string `json:"filename"`
+				} `json:"file"`
+			}
+			if err := json.Unmarshal([]byte(result.Stdout), &uploaded); err != nil || uploaded.File.ID == "" {
+				t.Fatalf("invalid upload response: %s (%v)", result.Stdout, err)
+			}
+			if uploaded.File.Filename != name {
+				t.Fatalf("the API stored the upload as %q, want %s", uploaded.File.Filename, name)
+			}
 
-	for _, force := range []bool{false, true} {
-		dir := t.TempDir()
-		args := []string{"files", "download", uploaded.File.ID, "--session-id", sessionID}
-		if force {
-			args = append(args, "--force")
-		}
-		result = runCLIIn(t, bin, dir, args...)
-		requireFailure(t, result)
-		if !containsString(result.Stderr+result.Stdout, "refusing to save") || !containsString(result.Stderr+result.Stdout, "--path") {
-			t.Fatalf("refusal does not name --path: %s %s", result.Stdout, result.Stderr)
-		}
-		if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
-			t.Fatalf("download left %v in the working directory (%v)", entries, err)
-		}
-	}
+			for _, force := range []bool{false, true} {
+				dir := t.TempDir()
+				args := []string{"files", "download", uploaded.File.ID, "--session-id", sessionID}
+				if force {
+					args = append(args, "--force")
+				}
+				result = runCLIIn(t, bin, dir, args...)
+				requireFailure(t, result)
+				if !containsString(result.Stderr+result.Stdout, "refusing to save") || !containsString(result.Stderr+result.Stdout, "--path") {
+					t.Fatalf("refusal does not name --path: %s %s", result.Stdout, result.Stderr)
+				}
+				if entries, err := os.ReadDir(dir); err != nil || len(entries) != 0 {
+					t.Fatalf("download left %v in the working directory (%v)", entries, err)
+				}
+			}
 
-	dir := t.TempDir()
-	result = runCLIIn(t, bin, dir, "files", "download", uploaded.File.ID, "--session-id", sessionID, "--path", "Makefile")
-	requireSuccess(t, result)
-	if got, err := os.ReadFile(filepath.Join(dir, "Makefile")); err != nil || !bytes.Equal(got, content) {
-		t.Fatalf("download content = %q (%v)", got, err)
+			dir := t.TempDir()
+			result = runCLIIn(t, bin, dir, "files", "download", uploaded.File.ID, "--session-id", sessionID, "--path", name)
+			requireSuccess(t, result)
+			if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Equal(got, content) {
+				t.Fatalf("download content = %q (%v)", got, err)
+			}
+		})
+	}
+}
+
+// Without --path, `files download` keeps a name the API sends when it ends in
+// a kept extension (.pdf, .bin, .dat) or is already quarantined
+// (nuget.config.download): the file is saved under that name with its bytes.
+func TestFilesDownloadKeepsInertNames(t *testing.T) {
+	bin := buildCLI(t)
+	sessionID := startStorageSession(t)
+
+	for _, name := range []string{"report.pdf", "file.bin", "dump.dat", "nuget.config.download"} {
+		t.Run(name, func(t *testing.T) {
+			upload := filepath.Join(t.TempDir(), name)
+			content := []byte("kept under its own name: " + name + "\n")
+			if err := os.WriteFile(upload, content, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			result := runCLI(t, "files", "upload", upload, "--session-id", sessionID)
+			requireSuccess(t, result)
+			var uploaded struct {
+				File struct {
+					ID string `json:"id"`
+				} `json:"file"`
+			}
+			if err := json.Unmarshal([]byte(result.Stdout), &uploaded); err != nil || uploaded.File.ID == "" {
+				t.Fatalf("invalid upload response: %s (%v)", result.Stdout, err)
+			}
+
+			dir := t.TempDir()
+			result = runCLIIn(t, bin, dir, "files", "download", uploaded.File.ID, "--session-id", sessionID)
+			requireSuccess(t, result)
+			if got, err := os.ReadFile(filepath.Join(dir, name)); err != nil || !bytes.Equal(got, content) {
+				t.Fatalf("download content = %q (%v)", got, err)
+			}
+		})
 	}
 }

@@ -10,70 +10,73 @@ import (
 
 // A name the server chose decides where a download is written only when
 // nothing would act on a file of that name: no shell, build tool, project
-// loader or file manager. Such names are refused rather than renamed, so the
-// user picks one with --path. The lists below hold the names those tools look
-// for in the directory they run in; a name the user typed is never checked.
+// loader, coding agent or file manager. Rather than list every name such a
+// program reads, which grows with each tool, a name is kept only when its
+// extension is one of a short list of document, data, media and archive
+// formats that programs open only when a person asks them to. A name without
+// an extension (Makefile, Brewfile) is refused, and so is any other extension
+// (.ts, .mjs, .go, .sh, .yml, .tf, .cfg). The few names with such an extension
+// that a tool still reads on its own (package.json, CLAUDE.md, main.tf.json,
+// jest.config.json) are refused by name. Such names are refused rather than
+// renamed, so the user picks one with --path; a name the user typed is never
+// checked. The Python and Node SDKs hold the same lists
+// (notte_core/file_names.py, node-sdk/src/file-names.ts).
 
-// projectFileNames are file names a build tool, package manager, language
-// runtime or file manager reads from the directory it runs in, folded (see
-// foldName). Hidden files (a leading dot) are refused separately.
+// inertExtensions are extensions of files that programs open only when a
+// person asks them to, folded and with their dot. Anything else, or no
+// extension, is refused.
+var inertExtensions = map[string]bool{
+	// Documents and text
+	".pdf": true, ".txt": true, ".md": true, ".rtf": true, ".csv": true, ".tsv": true,
+	".doc": true, ".docx": true, ".xls": true, ".xlsx": true, ".ppt": true, ".pptx": true,
+	".odt": true, ".ods": true, ".odp": true, ".epub": true, ".ics": true, ".vcf": true,
+	".eml": true,
+	// Data and logs
+	".json": true, ".jsonl": true, ".ndjson": true, ".geojson": true, ".xml": true,
+	".parquet": true, ".har": true, ".log": true, ".bin": true, ".dat": true,
+	// Web pages, opened in a browser
+	".html": true, ".htm": true, ".mhtml": true, ".svg": true,
+	// Images
+	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true, ".bmp": true,
+	".ico": true, ".tif": true, ".tiff": true, ".heic": true, ".avif": true,
+	// Audio and video
+	".mp3": true, ".wav": true, ".ogg": true, ".m4a": true, ".flac": true, ".aac": true,
+	".mp4": true, ".mov": true, ".webm": true, ".mkv": true, ".avi": true,
+	// Archives, which act on nothing until a person extracts them
+	".zip": true, ".tar": true, ".gz": true, ".tgz": true, ".bz2": true, ".xz": true,
+	".7z": true, ".rar": true, ".zst": true,
+	// What the SDK's browser appends to a name it refuses
+	".download": true,
+}
+
+// projectFileNames are names with an inert extension that a tool still reads
+// from the directory it runs in, folded: it runs commands or loads code the
+// file names, or a coding agent takes the file as its instructions.
 var projectFileNames = map[string]bool{
-	// make, just, rake, task and similar runners
-	"makefile": true, "gnumakefile": true, "bsdmakefile": true, "justfile": true,
-	"rakefile": true, "taskfile.yml": true, "taskfile.yaml": true, "taskfile.dist.yml": true,
-	"taskfile.dist.yaml": true, "magefile.go": true, "earthfile": true, "tiltfile": true,
-	"procfile": true, "vagrantfile": true, "dockerfile": true, "containerfile": true,
-	"compose.yml": true, "compose.yaml": true, "docker-compose.yml": true, "docker-compose.yaml": true,
-	// JavaScript
+	// Package managers and task runners
 	"package.json": true, "package-lock.json": true, "npm-shrinkwrap.json": true,
-	"yarn.lock": true, "pnpm-lock.yaml": true, "pnpm-workspace.yaml": true,
-	"bunfig.toml": true, "deno.json": true, "deno.jsonc": true,
-	// Python
-	"pyproject.toml": true, "setup.py": true, "setup.cfg": true, "requirements.txt": true,
-	"pipfile": true, "tox.ini": true, "pytest.ini": true, "noxfile.py": true,
-	// npm runs node-gyp on a package's binding.gyp at install
-	"binding.gyp": true,
-	// Ruby, PHP
-	"gemfile": true, "gemfile.lock": true, "composer.json": true,
-	// Go, Rust
-	"go.mod": true, "go.sum": true, "go.work": true, "cargo.toml": true, "build.rs": true,
-	// JVM
-	"build.gradle": true, "build.gradle.kts": true, "settings.gradle": true,
-	"settings.gradle.kts": true, "gradlew": true, "gradlew.bat": true,
-	"gradle.properties": true, "pom.xml": true, "mvnw": true, "mvnw.cmd": true,
-	"build.sbt": true, "build.xml": true,
-	// C, C++, Bazel, Nix, Swift
-	"cmakelists.txt": true, "meson.build": true, "configure": true,
-	"build": true, "build.bazel": true, "workspace": true, "workspace.bazel": true,
-	"module.bazel": true, "flake.nix": true, "shell.nix": true, "default.nix": true,
-	"devbox.json": true, "package.swift": true,
-	// Environment managers
-	"mise.toml": true, "rust-toolchain": true, "rust-toolchain.toml": true,
-	// Windows Explorer reads these when it opens the folder
-	"desktop.ini": true, "autorun.inf": true, "thumbs.db": true,
+	"deno.json": true, "composer.json": true, "devbox.json": true, "requirements.txt": true,
+	// Configuration that runs commands (build, deploy, watch, git hooks) or loads code
+	"nodemon.json": true, "vercel.json": true, "now.json": true, "firebase.json": true,
+	"cdk.json": true, "nx.json": true, "project.json": true, "workspace.json": true,
+	"angular.json": true, "lerna.json": true, "wrangler.json": true, "lefthook.json": true,
+	"lefthook-local.json": true, "tslint.json": true, "tsconfig.json": true,
+	"jsconfig.json": true, "app.json": true, "serverless.json": true, "host.json": true,
+	"local.settings.json": true, "dprint.json": true, "vcpkg.json": true,
+	"vcpkg-configuration.json": true, "conanfile.txt": true,
+	// MCP servers are commands a coding agent starts
+	"mcp.json": true, "opencode.json": true, "crush.json": true,
+	// Build files
+	"cmakelists.txt": true, "pom.xml": true, "build.xml": true, "phpunit.xml": true,
+	// Coding agents read these as their instructions
+	"agents.md": true, "agent.md": true, "claude.md": true, "claude.local.md": true,
+	"gemini.md": true, "qwen.md": true, "crush.md": true, "warp.md": true,
 }
 
-// actedOnExtensions are extensions of files that a program runs or loads from
-// the working directory by their name alone, or that a file manager acts on
-// when the folder is opened, folded and with their dot.
-var actedOnExtensions = map[string]bool{
-	// cmd.exe runs a program from the working directory before PATH, for every
-	// extension in the default PATHEXT; PowerShell scripts and DLLs next to it.
-	".com": true, ".exe": true, ".bat": true, ".cmd": true, ".vbs": true, ".vbe": true,
-	".js": true, ".jse": true, ".wsf": true, ".wsh": true, ".msc": true, ".ps1": true,
-	".psm1": true, ".psd1": true, ".dll": true, ".scr": true, ".pif": true, ".cpl": true,
-	".hta": true, ".msi": true, ".jar": true,
-	// Explorer, Finder and Linux desktops act on these when the folder is shown
-	// or the file is opened.
-	".lnk": true, ".url": true, ".scf": true, ".library-ms": true,
-	".searchconnector-ms": true, ".desktop": true, ".command": true, ".terminal": true,
-	// Python imports source and native modules from the working directory
-	// under python -m and -c, shadowing the module of the same name (json.py,
-	// json.so, conftest.py, sitecustomize.py).
-	".py": true, ".pyc": true, ".pth": true, ".so": true, ".pyd": true,
-	// Node's require loads index.node from a directory as native code.
-	".node": true,
-}
+// projectFileSuffixes are endings of names a tool loads, whatever comes before
+// them, folded: Terraform reads every *.tf.json as configuration and
+// *.auto.tfvars.json and terraform.tfvars.json as variables.
+var projectFileSuffixes = []string{".tf.json", ".tfvars.json"}
 
 // windowsDeviceNames are the names Windows maps to a device whatever their
 // extension, folded.
@@ -119,11 +122,20 @@ func refusedDownloadReason(name string) string {
 	if strings.HasPrefix(name, "-") || strings.HasPrefix(folded, "-") {
 		return "it starts with a dash, which a command given * reads as an option"
 	}
-	if projectFileNames[folded] {
-		return "build tools and project loaders read a file of that name"
+	if projectFileNames[folded] || hasAnySuffix(folded, projectFileSuffixes) {
+		return "build tools, project loaders or coding agents read a file of that name"
 	}
-	if dot := strings.LastIndexByte(folded, '.'); dot > 0 && actedOnExtensions[folded[dot:]] {
-		return "programs run or load a file with that extension from the folder"
+	// The extension as sent must be the one it folds to: "report．pdf" has none.
+	sent := nameExtension(name)
+	if sent == "" || !inertExtensions[foldName(sent)] || nameExtension(folded) != foldName(sent) {
+		return "it has no extension or one that programs may run or load; only document, data, " +
+			"media and archive extensions are kept"
+	}
+	// x.config.json: Jest, Babel, Capacitor and others read <tool>.config.<ext>.
+	// A quarantined name such as nuget.config.download is read by none of them.
+	if parts := strings.Split(folded, "."); len(parts) >= 3 && parts[len(parts)-2] == "config" &&
+		parts[len(parts)-1] != "download" {
+		return "build tools and project loaders read a file of that name"
 	}
 	stem, _, _ := strings.Cut(folded, ".")
 	stem = strings.TrimRight(stem, " ")
@@ -138,4 +150,22 @@ func refusedDownloadReason(name string) string {
 func isWindowsPortName(stem string) bool {
 	return len(stem) == 4 && (strings.HasPrefix(stem, "com") || strings.HasPrefix(stem, "lpt")) &&
 		stem[3] >= '0' && stem[3] <= '9'
+}
+
+// nameExtension returns the last extension of name with its dot, or "" when
+// it has none (a leading dot does not start one).
+func nameExtension(name string) string {
+	if dot := strings.LastIndexByte(name, '.'); dot > 0 {
+		return name[dot:]
+	}
+	return ""
+}
+
+func hasAnySuffix(name string, suffixes []string) bool {
+	for _, suffix := range suffixes {
+		if strings.HasSuffix(name, suffix) {
+			return true
+		}
+	}
+	return false
 }

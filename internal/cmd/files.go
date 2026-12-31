@@ -57,8 +57,9 @@ var filesDownloadCmd = &cobra.Command{
 	Use:   "download <file-id>",
 	Short: "Download a session file by ID",
 	Long: "Download a user upload or browser download by its immutable file ID.\n\n" +
-		"Without --path the file is saved in the current directory under its own name. A name that a shell, " +
-		"build tool or project loader would act on (a hidden file such as .zshrc, Makefile, package.json, " +
+		"Without --path the file is saved in the current directory under its own name when that name ends " +
+		"in a document, data, media or archive extension and no tool reads a file of that name. Any other " +
+		"name (a hidden file such as .zshrc, Makefile, vite.config.ts, run.sh, package.json, AGENTS.md, " +
 		"a Windows program or shortcut) is refused: choose one with --path.",
 	Args: cobra.ExactArgs(1),
 	RunE: runFilesDownload,
@@ -418,7 +419,7 @@ func downloadFileName(name string) (string, error) {
 
 // safeDownloadName reduces a name the server chose to its last element. It
 // reports false when that element must not be used: nothing usable is left,
-// or a shell, build tool, project loader or file manager would act on a file
+// or a shell, build tool, project loader, coding agent or file manager would act on a file
 // of that name (refusedDownloadReason). Every save under a server-chosen name
 // goes through it.
 func safeDownloadName(name string) (string, bool) {
