@@ -127,6 +127,17 @@ The query may be quoted (`notte search "what is anthropic"`) or passed as separa
 words (`notte search what is anthropic`). Use `--output json` to get the raw API
 response for scripting.
 
+### Launch Presets
+
+```bash
+notte launch-presets recommend <domain>                 # Get the recommended preset for a website
+notte launch-presets discover <domain> [--task "..."]   # Look for a better one (runs test sessions billed to your workspace)
+notte launch-presets discoveries [--limit N]            # List your discoveries
+notte launch-presets status <discovery-id>              # Show a discovery and the preset it found
+notte launch-presets wait <discovery-id> [--wait-timeout 30m]  # Wait for its result
+notte sessions start --preset-id <preset-id>            # Start a session with a preset
+```
+
 ### Browser Sessions
 
 ```bash

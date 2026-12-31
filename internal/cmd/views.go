@@ -116,6 +116,20 @@ func render(v any) error {
 		}
 	case []api.UsageLog:
 		return viewUsageLogs(text, x, now)
+	case *api.LaunchPresetRecommendation:
+		if x != nil {
+			return viewLaunchPreset(text, x)
+		}
+	case *api.LaunchPresetDiscoveryCreated:
+		if x != nil {
+			return viewDiscoveryCreated(text, x)
+		}
+	case []api.LaunchPresetDiscovery:
+		return viewDiscoveries(text, x, now)
+	case *api.LaunchPresetDiscovery:
+		if x != nil {
+			return viewDiscovery(text, x, now)
+		}
 	case []tunnelRow:
 		return viewTunnels(text, x)
 	case *api.PaymentStatus:
@@ -595,6 +609,79 @@ func viewSchedules(text *output.TextFormatter, list *api.FunctionScheduleListRes
 		}
 	}
 	printHint(text, "notte functions schedules add --function-id "+functionID+" --cron <expression>")
+	return nil
+}
+
+func viewLaunchPreset(text *output.TextFormatter, preset *api.LaunchPresetRecommendation) error {
+	if err := printDetails(text, "Launch preset", [][2]string{{"ID", preset.Id}}); err != nil {
+		return err
+	}
+	printHint(text, presetStartCommand(preset.Id))
+	return nil
+}
+
+func viewDiscoveryCreated(text *output.TextFormatter, created *api.LaunchPresetDiscoveryCreated) error {
+	id := created.Id.String()
+	rows := [][2]string{{"ID", id}, {"Status", statusText(text, string(created.Status))}}
+	if err := printDetails(text, "Discovery", rows); err != nil {
+		return err
+	}
+	switch created.Status {
+	case api.LaunchPresetDiscoveryCreatedStatusSucceeded, api.LaunchPresetDiscoveryCreatedStatusNoImprovement:
+		// A recent discovery of the same website and task: its result is ready.
+		printHint(text, "notte launch-presets status "+id)
+	default:
+		if _, err := fmt.Fprintln(text.Writer, "Its test sessions are billed to your workspace."); err != nil {
+			return err
+		}
+		printHint(text, discoveryWaitCommand(id))
+	}
+	return nil
+}
+
+func viewDiscoveries(text *output.TextFormatter, items []api.LaunchPresetDiscovery, now time.Time) error {
+	rows := make([][]string, 0, len(items))
+	for _, item := range items {
+		preset := deref(item.PresetId)
+		if preset == "" {
+			preset = "-"
+		}
+		rows = append(rows, []string{item.Id.String(), item.Host, statusText(text, string(item.Status)), preset, relativeTime(item.CreatedAt.Time, now)})
+	}
+	if err := listTable(text, "", []string{countHeader("DISCOVERY", len(rows), false), "WEBSITE", "STATUS", "PRESET", "CREATED"}, rows); err != nil {
+		return err
+	}
+	printHint(text, "notte launch-presets status <discovery-id>")
+	return nil
+}
+
+func viewDiscovery(text *output.TextFormatter, item *api.LaunchPresetDiscovery, now time.Time) error {
+	id := item.Id.String()
+	if err := printDetails(text, item.Host, [][2]string{
+		{"ID", id},
+		{"Status", statusText(text, string(item.Status))},
+		{"Task", deref(item.Task)},
+		{"Step", deref(item.Step)},
+		{"Summary", deref(item.Summary)},
+		{"Preset", deref(item.PresetId)},
+		{"Created", relativeTime(item.CreatedAt.Time, now)},
+		{"Updated", relativeTime(item.UpdatedAt.Time, now)},
+	}); err != nil {
+		return err
+	}
+	switch {
+	case deref(item.PresetId) != "":
+		printHint(text, presetStartCommand(*item.PresetId))
+	case item.Status == api.LaunchPresetDiscoveryStatusQueued || item.Status == api.LaunchPresetDiscoveryStatusRunning:
+		printHint(text, discoveryWaitCommand(id))
+	case item.Status == api.LaunchPresetDiscoveryStatusFailed:
+		retry := "notte launch-presets discover " + item.Host
+		if deref(item.Task) != "" {
+			// Without the task it would be another, separately billed discovery.
+			retry += " --task <the same task>"
+		}
+		printHint(text, retry)
+	}
 	return nil
 }
 
