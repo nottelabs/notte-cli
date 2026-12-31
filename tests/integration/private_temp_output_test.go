@@ -65,12 +65,36 @@ func requirePrivateTempOutput(t *testing.T, result CLIResult, tmp, victim string
 	}
 }
 
+// requirePrivateFile checks path is a non-empty file only its owner can read:
+// with --path the screenshot and the replay go where the user asked, still
+// private, as they show what the session displayed.
+func requirePrivateFile(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 {
+		t.Fatalf("%s mode = %v, want 0600", path, info.Mode().Perm())
+	}
+	if info.Size() == 0 {
+		t.Fatalf("%s is empty", path)
+	}
+}
+
 func TestDefaultScreenshotAndReplayArePrivateTempFiles(t *testing.T) {
 	sessionID := startTestSession(t)
 	defer cleanupSession(t, sessionID)
 
 	result := runCLIWithTimeout(t, 120*time.Second, "page", "goto", "https://example.com", "--session-id", sessionID)
 	requireSuccess(t, result)
+
+	t.Run("page screenshot --path", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "shot.jpg")
+		result := runCLI(t, "page", "screenshot", "--session-id", sessionID, "--path", target)
+		requireSuccess(t, result)
+		requirePrivateFile(t, target)
+	})
 
 	t.Run("page screenshot", func(t *testing.T) {
 		tmp := t.TempDir()
@@ -84,6 +108,13 @@ func TestDefaultScreenshotAndReplayArePrivateTempFiles(t *testing.T) {
 	result = runCLI(t, "sessions", "stop", "--session-id", sessionID)
 	requireSuccess(t, result)
 	time.Sleep(10 * time.Second)
+
+	t.Run("sessions replay --path", func(t *testing.T) {
+		target := filepath.Join(t.TempDir(), "replay.mp4")
+		result := runCLIWithTimeout(t, 120*time.Second, "sessions", "replay", "--session-id", sessionID, "--path", target)
+		requireSuccess(t, result)
+		requirePrivateFile(t, target)
+	})
 
 	t.Run("sessions replay", func(t *testing.T) {
 		tmp := t.TempDir()

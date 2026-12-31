@@ -25,3 +25,23 @@ func writePrivateTempFile(pattern string, data []byte) (string, error) {
 	}
 	return path, nil
 }
+
+// writePrivateFile writes data to path, which the user named, readable and
+// writable by the user only: screenshots and replays show what the session
+// displayed. A new file is created with mode 0600 and an existing one is
+// truncated and made 0600 too, since it would otherwise keep its mode.
+func writePrivateFile(path string, data []byte) error {
+	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	if err := file.Chmod(0o600); err != nil {
+		_ = file.Close()
+		return err
+	}
+	if _, err := file.Write(data); err != nil {
+		_ = file.Close()
+		return err
+	}
+	return file.Close()
+}

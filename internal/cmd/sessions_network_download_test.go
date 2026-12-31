@@ -180,8 +180,7 @@ func TestNetworkDownloadWritesNewFiles(t *testing.T) {
 // that is safe. Each writes a path the user typed or one the CLI fixes.
 var directFileWriters = map[string]string{
 	"setCurrentFunction": "fixed state file in the CLI's own config directory",
-	"runSessionReplay":   "path the user typed with --path",
-	"runPageScreenshot":  "path the user typed",
+	"writePrivateFile":   "path the user typed with --path for a screenshot or replay",
 	"installSkillsTool":  "fixed files embedded in the CLI, in the CLI's own cache directory",
 }
 
