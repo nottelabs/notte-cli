@@ -321,3 +321,22 @@ func TestDeviceFlowDoesNotFollowRedirects(t *testing.T) {
 		t.Fatalf("redirect target received the request body: %v", leaked)
 	}
 }
+
+// The user reads the server's error description; a report names only its
+// OAuth error code.
+func TestDeviceFlowErrorReportOmitsTheDescription(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":"invalid_client","error_description":"Quillon Jane Roe"}`))
+	}))
+	t.Cleanup(server.Close)
+	_, err := NewDeviceFlow(server.URL, "test").RequestCode(context.Background(), DeviceClientInfo{})
+	if err == nil || !strings.Contains(err.Error(), "Quillon Jane Roe") {
+		t.Fatalf("RequestCode error = %v, want the description for the user", err)
+	}
+	var r interface{ ReportMessage() string }
+	if !errors.As(err, &r) || r.ReportMessage() != "login failed: invalid_client" {
+		t.Fatalf("error %T is not reported by its code alone", err)
+	}
+}

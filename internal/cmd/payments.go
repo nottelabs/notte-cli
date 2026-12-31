@@ -15,6 +15,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/nottelabs/notte-cli/internal/api"
+	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 	"github.com/nottelabs/notte-cli/internal/output"
 )
 
@@ -47,7 +48,7 @@ func newPaymentCommand() *cobra.Command {
 			return err
 		}
 		if result.Status == "failed" || result.Status == "expired" {
-			return fmt.Errorf("wallet connection %s; run `%s` again", result.Status, paymentConnectCommand(connectMode))
+			return fmt.Errorf("wallet connection %s; run `%s` again", result.Status, paymentConnectCommand(connectMode)) //report:checked the status is one of the two above
 		}
 		return nil
 	}}
@@ -213,7 +214,7 @@ func fetchPayment(ctx context.Context, client *api.NotteClient, sessionID, payme
 			if body == nil {
 				return nil, fmt.Errorf("wallet_not_connected: reconnect with `notte payment connect --mode test` or `--mode live`, matching the original payment mode, then retry")
 			}
-			return nil, fmt.Errorf("wallet_not_connected: run `%s`, complete authorization, then retry this request", paymentConnectCommand(body.Mode))
+			return nil, fmt.Errorf("wallet_not_connected: run `%s`, complete authorization, then retry this request", paymentConnectCommand(body.Mode)) //report:checked the CLI's own request
 		}
 	}
 	if err := HandleAPIResponse(resp, raw); err != nil {
@@ -261,14 +262,19 @@ func waitPayment(cmd *cobra.Command, ctx context.Context, client *api.NotteClien
 		case "ready":
 			return render(result)
 		case "declined", "expired", "failed", "closed":
-			return fmt.Errorf("payment %s ended with status %s (error_code: %s)", id, result.Status, paymentErrorCode(result))
+			// The status is one of the four above; the error code is the API's.
+			kind := "payment ended with status " + result.Status
+			if code := apierrors.ReportCode(paymentErrorCode(result)); code != "" {
+				kind += " (error_code: " + code + ")"
+			}
+			return apierrors.Remote(kind, fmt.Sprintf("payment %s ended with status %s (error_code: %s)", id, result.Status, paymentErrorCode(result)))
 		case "requires_action":
 			if result.NextAction == nil || result.NextAction.Resolution != "auto_resume" {
 				return fmt.Errorf("payment %s requires a new request after wallet verification; inspect with `notte payment status %s`", id, id)
 			}
 		case "creating", "awaiting_connection", "awaiting_approval", "approved", "provisioning":
 		default:
-			return fmt.Errorf("unknown payment status %q; inspect with `notte payment status %s`", result.Status, id)
+			return apierrors.Remote("unknown payment status", fmt.Sprintf("unknown payment status %q; inspect with `notte payment status %s`", result.Status, id))
 		}
 		timer := time.NewTimer(interval)
 		select {

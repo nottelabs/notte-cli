@@ -686,7 +686,7 @@ Release builds report a failed command or a crash to Notte's error tracker (Sent
 A report contains:
 
 - the command (`profiles sync`), the names of the flags you set (never their values) and the output mode (`text` or `json`);
-- the error message, with the values you typed, file paths, URLs, IP addresses, host and file names, emails, quoted values, IDs and anything that looks like a key replaced by placeholders such as `<path>`;
+- the error message, with the values you typed, file paths, URLs, IP addresses, host and file names, emails, quoted values, IDs and anything that looks like a key replaced by placeholders such as `<path>`. An error whose text the API, a web page or your function wrote is reported by its kind only, such as `API error (422): INVALID_REQUEST`, `scrape failed` or `page action failed: TimeoutError`, never by that text;
 - the CLI version, OS, CPU architecture and whether it was installed with Homebrew;
 - for `profiles sync`, the browser read (`firefox`, `chrome`, ...);
 - a random ID created on this machine the first time a report is sent (in `~/.notte/cli/telemetry_id`), so we can tell how many installs hit an issue. It is not derived from your API key or account.

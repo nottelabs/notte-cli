@@ -18,6 +18,7 @@ import (
 
 	"github.com/nottelabs/notte-cli/internal/api"
 	"github.com/nottelabs/notte-cli/internal/auth"
+	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 	"github.com/nottelabs/notte-cli/internal/tunnel"
 )
 
@@ -222,7 +223,7 @@ func tunnelSessionIP(parent context.Context, name string) (ip, sessionID string,
 	}
 	ip = ipv4Pattern.FindString(scrapeResp.JSON200.Markdown)
 	if ip == "" {
-		return "", sessionID, fmt.Errorf("the IP lookup page did not show an IP address: %q", scrapeResp.JSON200.Markdown)
+		return "", sessionID, ipLookupPageError(scrapeResp.JSON200.Markdown)
 	}
 	return ip, sessionID, nil
 }
@@ -278,4 +279,11 @@ func fetchPublicIP(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%s did not return an IPv4 address", ipLookupURL)
 	}
 	return ip, nil
+}
+
+// ipLookupPageError is an IP lookup page that showed no IP address. It quotes
+// the page for the user; a report leaves the page out.
+func ipLookupPageError(markdown string) error {
+	const kind = "the IP lookup page did not show an IP address"
+	return apierrors.Remote(kind, fmt.Sprintf("%s: %q", kind, markdown))
 }
