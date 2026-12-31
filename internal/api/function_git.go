@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -90,7 +89,11 @@ func (c *NotteClient) functionGitRequest(ctx context.Context, method, functionID
 		}
 		body = bytes.NewReader(encoded)
 	}
-	target := strings.TrimRight(c.BaseURL(), "/") + "/functions/" + url.PathEscape(functionID) + "/git" + suffix
+	segment, err := PathSegment(functionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	target := strings.TrimRight(c.BaseURL(), "/") + "/functions/" + segment + "/git" + suffix
 	req, err := http.NewRequestWithContext(ctx, method, target, body)
 	if err != nil {
 		return nil, nil, err

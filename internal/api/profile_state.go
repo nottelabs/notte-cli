@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 )
 
@@ -56,8 +55,12 @@ func (c *NotteClient) ProfileStateSetWithResponse(ctx context.Context, id string
 	if err := state.Validate(); err != nil {
 		return nil, 0, err
 	}
+	segment, err := PathSegment(id)
+	if err != nil {
+		return nil, 0, err
+	}
 	body, _ := json.Marshal(state)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL(), "/")+"/profiles/"+url.PathEscape(id)+"/state", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(c.BaseURL(), "/")+"/profiles/"+segment+"/state", bytes.NewReader(body))
 	if err != nil {
 		return nil, 0, err
 	}

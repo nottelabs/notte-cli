@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -117,7 +116,11 @@ func startFunction(ctx context.Context, client *api.NotteClient, id, runtime, ve
 	if err != nil {
 		return "", nil, err
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(client.BaseURL(), "/")+"/functions/"+url.PathEscape(id)+"/runs/start", bytes.NewReader(body))
+	segment, err := api.PathSegment(id)
+	if err != nil {
+		return "", nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimRight(client.BaseURL(), "/")+"/functions/"+segment+"/runs/start", bytes.NewReader(body))
 	if err != nil {
 		return "", nil, err
 	}

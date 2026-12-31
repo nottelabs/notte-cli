@@ -38,60 +38,7 @@ func TestProfilesSyncStorageOnlyAndMixed(t *testing.T) {
 					"path": "/", "secure": true, "httpOnly": true, "sameSite": "Lax", "expires": 1893456000,
 				})
 			}
-			snapshot, err := json.Marshal(map[string]any{
-				"origin": "https://example.com",
-				"local":  map[string]string{"login": "synthetic-local-token"},
-				"session": map[string]string{
-					"login": "synthetic-session-token",
-				},
-			})
-			if err != nil {
-				t.Fatal(err)
-			}
-			upgrader := websocket.Upgrader{}
-			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				conn, err := upgrader.Upgrade(w, r, nil)
-				if err != nil {
-					return
-				}
-				defer func() { _ = conn.Close() }()
-				for {
-					var request struct {
-						ID     int            `json:"id"`
-						Method string         `json:"method"`
-						Params map[string]any `json:"params"`
-					}
-					if err := conn.ReadJSON(&request); err != nil {
-						return
-					}
-					var result any
-					switch request.Method {
-					case "Network.getAllCookies":
-						result = map[string]any{"cookies": cookies}
-					case "Page.getFrameTree":
-						result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": "https://example.com"}}}
-					case "Runtime.enable":
-						result = map[string]any{}
-					case "Page.createIsolatedWorld":
-						if err := conn.WriteJSON(map[string]any{"method": "Runtime.executionContextCreated", "params": map[string]any{"context": map[string]any{"id": 7, "uniqueId": "world-7", "name": "notte-profile-sync", "auxData": map[string]any{"frameId": "main"}}}}); err != nil {
-							return
-						}
-						result = map[string]any{"executionContextId": 7}
-					case "Runtime.evaluate":
-						if request.Params["uniqueContextId"] != "world-7" {
-							t.Error("page scripts must run in the isolated world")
-						}
-						result = map[string]any{"result": map[string]any{"value": string(snapshot)}}
-					default:
-						t.Errorf("unexpected browser operation %q", request.Method)
-						return
-					}
-					if err := conn.WriteJSON(map[string]any{"id": request.ID, "result": result}); err != nil {
-						return
-					}
-				}
-			}))
-			t.Cleanup(server.Close)
+			server := startStateSyncFixture(t, cookies)
 			result := runCLI(t, "profiles", "sync", "--profile-id", profile.ID,
 				"--cdp-url", strings.Replace(server.URL, "http:", "ws:", 1), "--domain", "example.com")
 			for _, token := range []string{"synthetic-cookie-token", "synthetic-local-token", "synthetic-session-token"} {
@@ -114,5 +61,81 @@ func TestProfilesSyncStorageOnlyAndMixed(t *testing.T) {
 				t.Fatalf("unexpected imported state counts: %+v", synced)
 			}
 		})
+	}
+}
+
+// startStateSyncFixture serves a local CDP endpoint with synthetic browser
+// state: the given cookies and one origin's local and session storage.
+func startStateSyncFixture(t *testing.T, cookies []any) *httptest.Server {
+	t.Helper()
+	snapshot, err := json.Marshal(map[string]any{
+		"origin": "https://example.com",
+		"local":  map[string]string{"login": "synthetic-local-token"},
+		"session": map[string]string{
+			"login": "synthetic-session-token",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	upgrader := websocket.Upgrader{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := upgrader.Upgrade(w, r, nil)
+		if err != nil {
+			return
+		}
+		defer func() { _ = conn.Close() }()
+		for {
+			var request struct {
+				ID     int            `json:"id"`
+				Method string         `json:"method"`
+				Params map[string]any `json:"params"`
+			}
+			if err := conn.ReadJSON(&request); err != nil {
+				return
+			}
+			var result any
+			switch request.Method {
+			case "Network.getAllCookies":
+				result = map[string]any{"cookies": cookies}
+			case "Page.getFrameTree":
+				result = map[string]any{"frameTree": map[string]any{"frame": map[string]any{"id": "main", "securityOrigin": "https://example.com"}}}
+			case "Runtime.enable":
+				result = map[string]any{}
+			case "Page.createIsolatedWorld":
+				if err := conn.WriteJSON(map[string]any{"method": "Runtime.executionContextCreated", "params": map[string]any{"context": map[string]any{"id": 7, "uniqueId": "world-7", "name": "notte-profile-sync", "auxData": map[string]any{"frameId": "main"}}}}); err != nil {
+					return
+				}
+				result = map[string]any{"executionContextId": 7}
+			case "Runtime.evaluate":
+				if request.Params["uniqueContextId"] != "world-7" {
+					t.Error("page scripts must run in the isolated world")
+				}
+				result = map[string]any{"result": map[string]any{"value": string(snapshot)}}
+			default:
+				t.Errorf("unexpected browser operation %q", request.Method)
+				return
+			}
+			if err := conn.WriteJSON(map[string]any{"id": request.ID, "result": result}); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(server.Close)
+	return server
+}
+
+// TestProfilesSyncRefusesDotProfileIDs checks that a --profile-id that is not
+// one path segment fails before the state import is sent.
+func TestProfilesSyncRefusesDotProfileIDs(t *testing.T) {
+	server := startStateSyncFixture(t, []any{})
+	for _, id := range []string{"..", "."} {
+		result := runCLI(t, "profiles", "sync", "--profile-id", id,
+			"--cdp-url", strings.Replace(server.URL, "http:", "ws:", 1), "--domain", "example.com")
+		requireFailure(t, result)
+		if !containsString(result.Stdout+result.Stderr, "invalid path parameter") {
+			t.Errorf("profiles sync --profile-id %q: want an invalid path parameter error\nstdout: %s\nstderr: %s",
+				id, result.Stdout, result.Stderr)
+		}
 	}
 }

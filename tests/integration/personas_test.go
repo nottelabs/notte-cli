@@ -162,3 +162,19 @@ func TestZZZ_CleanupPersonas(t *testing.T) {
 	}
 	t.Logf("Cleanup complete: deleted %d of %d test personas, %d failures", deleted, matched, matched-deleted)
 }
+
+// TestPersonasRefuseDotIDs checks that a persona ID that is not one path
+// segment fails before any request: `..` would otherwise resolve
+// /personas/{id} to another route of the API.
+func TestPersonasRefuseDotIDs(t *testing.T) {
+	for _, id := range []string{"..", "."} {
+		for _, command := range []string{"show", "delete", "emails", "sms"} {
+			result := runCLI(t, "personas", command, "--persona-id", id)
+			requireFailure(t, result)
+			if !containsString(result.Stdout+result.Stderr, "invalid path parameter") {
+				t.Errorf("personas %s --persona-id %q: want an invalid path parameter error\nstdout: %s\nstderr: %s",
+					command, id, result.Stdout, result.Stderr)
+			}
+		}
+	}
+}
