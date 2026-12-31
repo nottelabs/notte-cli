@@ -892,7 +892,7 @@ func runPageScreenshot(cmd *cobra.Command, args []string) error {
 	}
 
 	// Write the file
-	err = os.WriteFile(outputPath, imageData, 0o644)
+	err = writePrivateFile(outputPath, imageData)
 	if err != nil {
 		return fmt.Errorf("failed to write screenshot: %w", err)
 	}
