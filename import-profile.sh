@@ -43,7 +43,7 @@ main() {
 	if [ -z "$notte" ] || ! "$notte" profiles sync --help >/dev/null 2>&1; then
 		command -v curl >/dev/null 2>&1 || fail "curl is required"
 		dir="${NOTTE_INSTALL_DIR:-$HOME/.local/bin}"
-		curl -fsSL "$INSTALL_URL" | NOTTE_INSTALL_DIR="$dir" sh || fail "could not install the notte CLI"
+		curl --proto '=https' --proto-redir '=https' -fsSL "$INSTALL_URL" | NOTTE_INSTALL_DIR="$dir" sh || fail "could not install the notte CLI"
 		notte="$dir/notte"
 	fi
 
