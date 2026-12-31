@@ -35,6 +35,13 @@ func render(v any) error {
 	if text == nil {
 		return GetFormatter().Print(v)
 	}
+	// A run's result is shown as indented JSON when it is JSON: it is parsed
+	// from the API's own text, so that stripping cannot merge two keys or
+	// change a value before DisplayJSON escapes what the terminal must not get.
+	runResult := ""
+	if run, ok := v.(*api.GetFunctionRunResponse); ok && run != nil {
+		runResult = deref(run.Result)
+	}
 	if _, secret := v.(*api.SecretValueResponse); !secret {
 		v = output.Sanitize(v)
 	}
@@ -68,7 +75,7 @@ func render(v any) error {
 		return viewFunctionRuns(text, x, now)
 	case *api.GetFunctionRunResponse:
 		if x != nil {
-			return viewFunctionRun(text, x, now)
+			return viewFunctionRun(text, x, runResult, now)
 		}
 	case *api.FunctionRuntimeHealthResponse:
 		if x != nil {
@@ -321,7 +328,10 @@ func runStatus(text *output.TextFormatter, status string) string {
 	return statusText(text, status)
 }
 
-func viewFunctionRun(text *output.TextFormatter, run *api.GetFunctionRunResponse, now time.Time) error {
+// viewFunctionRun shows run, whose strings are already stripped, and its
+// result: rawResult, the API's text, which is printed stripped, or as indented
+// JSON with every control and format character escaped when it is JSON.
+func viewFunctionRun(text *output.TextFormatter, run *api.GetFunctionRunResponse, rawResult string, now time.Time) error {
 	took := ""
 	if run.Status != api.GetFunctionRunResponseStatusActive && run.UpdatedAt.After(run.CreatedAt.Time) {
 		took = formatDuration(run.UpdatedAt.Sub(run.CreatedAt.Time))
@@ -345,12 +355,13 @@ func viewFunctionRun(text *output.TextFormatter, run *api.GetFunctionRunResponse
 		return err
 	}
 	// The result is what the run was for: print it whole, as JSON when it is.
-	if result := strings.TrimSpace(deref(run.Result)); result != "" {
+	if raw := strings.TrimSpace(rawResult); raw != "" {
+		result := output.StripControls(raw)
 		var parsed any
-		if json.Unmarshal([]byte(result), &parsed) == nil {
+		if json.Unmarshal([]byte(raw), &parsed) == nil {
 			if pretty, err := json.MarshalIndent(parsed, "", "  "); err == nil {
-				// Decoding turns \u escapes back into controls; DEL and C1 ones
-				// come out of the encoder raw.
+				// Decoding turns \u escapes back into controls; DEL, C1 and
+				// format characters come out of the encoder raw.
 				result = displayJSON(pretty)
 			}
 		}
@@ -925,7 +936,7 @@ func printSecretValue(stdout, stderr io.Writer, value string) error {
 			if _, err := fmt.Fprintln(stdout, escaped); err != nil {
 				return err
 			}
-			_, err := fmt.Fprintln(stderr, "Warning: the value holds terminal control characters, so they are shown escaped. "+
+			_, err := fmt.Fprintln(stderr, "Warning: the value holds terminal control or invisible characters, so they are shown escaped. "+
 				"Pipe it, or use -o json, for the raw value.")
 			return err
 		}

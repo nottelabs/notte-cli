@@ -62,3 +62,39 @@ func TestEscapeJSONControls(t *testing.T) {
 		}
 	}
 }
+
+// Text mode shows JSON to a person: format characters that reorder or hide
+// text are escaped as well, and the JSON still decodes to the same value.
+// JSON output leaves them as they are.
+func TestDisplayJSON(t *testing.T) {
+	for in, want := range map[string]string{
+		`"a"`:                           `"a"`,
+		"{\n  \"a\": \"b\\tc\"\n}":      "{\n  \"a\": \"b\\tc\"\n}",
+		"\"invoice\u202efdp.exe\"":      `"invoice\u202efdp.exe"`,
+		"\"\u2066x\u2069\u200b\ufeff\"": `"\u2066x\u2069\u200b\ufeff"`,
+		"\"tag\U000E0041\"":             `"tag\udb40\udc41"`,
+		"\"\x7f\u009b\"":                `"\u007f\u009b"`,
+		"\"\u05e9\u05dc\u2764\ufe0f\"":  "\"\u05e9\u05dc\u2764\ufe0f\"",
+	} {
+		got := DisplayJSON(in)
+		if got != want {
+			t.Errorf("DisplayJSON(%q) = %q, want %q", in, got, want)
+		}
+		var a, b any
+		if json.Unmarshal([]byte(in), &a) != nil || json.Unmarshal([]byte(got), &b) != nil || !bytes.Equal(mustJSON(t, a), mustJSON(t, b)) {
+			t.Errorf("DisplayJSON(%q) = %q does not decode to the same value", in, got)
+		}
+	}
+	if got := EscapeJSONControls("\"a\u202eb\""); got != "\"a\u202eb\"" {
+		t.Errorf("EscapeJSONControls changed a format character: %q", got)
+	}
+}
+
+func mustJSON(t *testing.T, v any) []byte {
+	t.Helper()
+	b, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

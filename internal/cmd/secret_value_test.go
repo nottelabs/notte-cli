@@ -40,16 +40,30 @@ func secretsGet(t *testing.T, value string) (stdout, stderr string) {
 	})
 }
 
+// A value whose only hidden characters are format characters (no C0 or C1
+// control) is escaped on a terminal too.
+func TestFunctionSecretsGet_TerminalEscapesFormatCharacters(t *testing.T) {
+	withFormat(t, "text")
+	withStdoutTerminal(t, true)
+	stdout, stderr := secretsGet(t, "invoice\u202efdp.exe \u2066admin\u2069 co\u200bde\ufeff\U000E0041")
+	if want := `invoice\u202efdp.exe \u2066admin\u2069 co\u200bde\ufeff\U000e0041` + "\n"; stdout != want {
+		t.Errorf("stdout = %q, want %q", stdout, want)
+	}
+	if !strings.Contains(stderr, "escaped") {
+		t.Errorf("stderr should say the value is escaped: %q", stderr)
+	}
+}
+
 func TestFunctionSecretsGet_TerminalEscapesControls(t *testing.T) {
 	withFormat(t, "text")
 	withStdoutTerminal(t, true)
 	stdout, stderr := secretsGet(t, hostileText)
 	// The escaped form keeps every byte as visible text, so the value can still
 	// be read off, but no control character reaches the terminal.
-	controls := []string{"\x1b", "\x07", "\r", "\x7f", "\u009b", "\u009d"}
+	controls := []string{"\x1b", "\x07", "\r", "\x7f", "\u009b", "\u009d", "\u202e", "\u200b", "\ufeff", "\U000E0041"}
 	requireAbsent(t, stdout, controls)
 	requireAbsent(t, stderr, controls)
-	want := `safe\x1b[2J\x1b[Htext\x1b]0;pwned\a\x1b]52;c;ZWNobw==\x1b\\` +
+	want := `safe\x1b[2J\u202e\u2066\u200f\u200b\u200d\ufeff\U000e0041\x1b[Htext\x1b]0;pwned\a\x1b]52;c;ZWNobw==\x1b\\` +
 		`\x1b]8;;https://attacker.example/\x1b\\click\x1b]8;;\x1b\\\u009b31m\rover\x7f\a\ttabbed` + "\n"
 	if stdout != want {
 		t.Errorf("stdout = %q, want %q", stdout, want)

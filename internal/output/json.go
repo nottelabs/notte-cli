@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"unicode/utf16"
 
 	apierrors "github.com/nottelabs/notte-cli/internal/errors"
 )
@@ -57,6 +58,34 @@ func EscapeJSONControls(s string) string {
 
 func isUnescapedJSONControl(r rune) bool {
 	return r == 0x7f || (r >= 0x80 && r <= 0x9f)
+}
+
+// DisplayJSON returns JSON text that text mode shows on a terminal, with every
+// character a terminal would not show as it is (DEL, the C1 controls and the
+// Unicode format characters such as bidirectional overrides and zero-width
+// spaces, see errors.StripTerminalControls) written as a \u escape. It decodes
+// to the same value. JSON output keeps the format characters as they are
+// (EscapeJSONControls): scripts read it, not a person.
+func DisplayJSON(s string) string {
+	hidden := func(r rune) bool { return r != '\n' && r != '\t' && r >= 0x20 && !apierrors.IsDisplayed(r) }
+	if !strings.ContainsFunc(s, hidden) {
+		return s
+	}
+	var sb strings.Builder
+	sb.Grow(len(s) + 16)
+	for _, r := range s {
+		if !hidden(r) {
+			sb.WriteRune(r)
+			continue
+		}
+		if r > 0xffff {
+			hi, lo := utf16.EncodeRune(r)
+			fmt.Fprintf(&sb, `\u%04x\u%04x`, hi, lo)
+			continue
+		}
+		fmt.Fprintf(&sb, `\u%04x`, r)
+	}
+	return sb.String()
 }
 
 func (f *JSONFormatter) PrintError(err error) {

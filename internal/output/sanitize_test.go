@@ -103,11 +103,13 @@ func TestSanitize_MapKeys(t *testing.T) {
 		`back\slash`:  "4",
 		"\u009b31m":   "5",
 		"name\x1b]8;": "6",
+		"a\u202eb":    "7",
+		"a\u200bb":    "8",
 	})
-	if len(got) != 6 {
+	if len(got) != 8 {
 		t.Fatalf("entries lost: %q", got)
 	}
-	for k, v := range map[string]string{"plain": "1", `a\\x1b[2Jb`: "2", `a\x1b[2Jb`: "3", `back\slash`: "4", `\u009b31m`: "5", `name\x1b]8;`: "6"} {
+	for k, v := range map[string]string{"plain": "1", `a\\x1b[2Jb`: "2", `a\x1b[2Jb`: "3", `back\slash`: "4", `\u009b31m`: "5", `name\x1b]8;`: "6", `a\u202eb`: "7", `a\u200bb`: "8"} {
 		if got[k] != v {
 			t.Errorf("%q = %q, want %q (all: %q)", k, got[k], v, got)
 		}

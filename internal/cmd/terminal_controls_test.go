@@ -24,13 +24,18 @@ import (
 
 // hostileText clears the screen, sets the title, writes the clipboard (OSC
 // 52), hides a link (OSC 8), and has an 8-bit CSI, a carriage return, a DEL
-// and a bell.
-const hostileText = "safe\x1b[2J\x1b[Htext\x1b]0;pwned\x07\x1b]52;c;ZWNobw==\x1b\\" +
+// and a bell, and Unicode format characters that reorder the text around them
+// (bidi override, isolate, mark) or are invisible (zero-width space and
+// joiner, byte order mark, a tag character).
+const hostileText = "safe\x1b[2J\u202e\u2066\u200f\u200b\u200d\ufeff\U000E0041\x1b[Htext\x1b]0;pwned\x07\x1b]52;c;ZWNobw==\x1b\\" +
 	"\x1b]8;;https://attacker.example/\x1b\\click\x1b]8;;\x1b\\\u009b31m\rover\x7f\x07\ttabbed"
 
 const hostileTextStripped = "safetextclickover\ttabbed"
 
-var hostileLeftovers = []string{"\x07", "\r", "\x7f", "\u009b", "\u009d", "attacker.example", "ZWNobw==", "pwned"}
+var hostileLeftovers = []string{
+	"\x07", "\r", "\x7f", "\u009b", "\u009d", "attacker.example", "ZWNobw==", "pwned",
+	"\u202e", "\u2066", "\u200f", "\u200b", "\u200d", "\ufeff", "\U000E0041",
+}
 
 func requireNoControls(t *testing.T, out string) {
 	t.Helper()
@@ -150,6 +155,26 @@ func TestRender_FunctionRunResultStripsTerminalControls(t *testing.T) {
 				t.Errorf("result missing:\n%q", stdout)
 			}
 		})
+	}
+}
+
+// A JSON result holding raw format characters keeps every key and value: they
+// are shown as \u escapes, so keys that differ only by one stay apart.
+func TestRender_FunctionRunJSONResultEscapesFormatCharacters(t *testing.T) {
+	textMode(t)
+	t.Setenv("FORCE_HYPERLINK", "0")
+	result := "{\"ab\":1,\"a\u200bb\":2,\"file\":\"invoice\u202efdp.exe\"}"
+	run := &api.GetFunctionRunResponse{FunctionId: "fn-1", FunctionRunId: "run-1", Status: api.GetFunctionRunResponseStatusClosed, Result: &result, CreatedAt: at(1), UpdatedAt: at(1)}
+	stdout, _ := testutil.CaptureOutput(func() {
+		if err := render(run); err != nil {
+			t.Fatal(err)
+		}
+	})
+	requireAbsent(t, stdout, []string{"\u200b", "\u202e"})
+	for _, want := range []string{`"ab": 1`, `"a\u200bb": 2`, `"file": "invoice\u202efdp.exe"`} {
+		if !strings.Contains(stdout, want) {
+			t.Errorf("missing %s in:\n%q", want, stdout)
+		}
 	}
 }
 
