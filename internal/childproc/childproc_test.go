@@ -22,6 +22,12 @@ func TestIsCredential(t *testing.T) {
 		"Notte_Api_Key",
 		"NOTTE_SOME_TOKEN",
 		"NOTTE_PROXY_PASSWORD",
+		"AAC_TOKEN",
+		"aac_token",
+		"Aac_Token",
+		"AAC_TOKEN_FILE",
+		"AAC_PSK",
+		"AAC_API_KEY",
 	} {
 		if !IsCredential(name) {
 			t.Errorf("IsCredential(%q) = false, want true", name)
@@ -35,6 +41,8 @@ func TestIsCredential(t *testing.T) {
 		"NOTTE_INSTALL_DIR",
 		"NOTTE_OUTPUT",
 		"HTTPS_PROXY",
+		"AAC_PROVIDER",
+		"AAC_HOME",
 		"",
 		"=C:",
 	} {
@@ -51,6 +59,8 @@ func TestEnvDropsCredentialsOnly(t *testing.T) {
 		"notte_api_key=secret",
 		"NOTTE_API_KEY_FILE=/tmp/key",
 		"NOTTE_TAILNET_OAUTH_CLIENT_SECRET=secret",
+		"AAC_TOKEN=" + strings.Repeat("a", 64) + "_" + strings.Repeat("b", 64),
+		"aac_token=secret",
 		"NOTTE_API_URL=https://api.example",
 		"=C:=C:\\work",
 		"HOME=/home/u",
@@ -70,10 +80,11 @@ func TestEnvDropsCredentialsOnly(t *testing.T) {
 
 func TestCommandDropsCredentials(t *testing.T) {
 	t.Setenv("NOTTE_API_KEY", "secret")
+	t.Setenv("AAC_TOKEN", "secret")
 	t.Setenv("NOTTE_API_URL", "https://api.example")
 	cmd := Command(context.Background(), "true")
 	for _, kv := range cmd.Env {
-		if strings.HasPrefix(kv, "NOTTE_API_KEY=") {
+		if strings.HasPrefix(kv, "NOTTE_API_KEY=") || strings.HasPrefix(kv, "AAC_TOKEN=") {
 			t.Fatalf("Command passed %q to the child", kv)
 		}
 	}
